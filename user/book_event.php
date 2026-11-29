@@ -1,4 +1,3 @@
-
 <?php
 
 session_start();
@@ -7,8 +6,7 @@ require_once "../config/database.php";
 
 // Check user login and role
 if (
-    !isset($_SESSION['user_id']) ||
-    !isset($_SESSION['user_role']) ||
+    !isset($_SESSION['user_id'], $_SESSION['user_role']) ||
     $_SESSION['user_role'] !== 'user'
 ) {
     header("Location: ../login.php");
@@ -16,15 +14,18 @@ if (
 }
 
 // POST request only
-if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !isset($_POST['book'])) {
+if (
+    $_SERVER['REQUEST_METHOD'] !== 'POST' ||
+    !isset($_POST['book'])
+) {
     header("Location: dashboard.php");
     exit();
 }
 
 // CSRF validation
 if (
-    !isset($_POST['csrf_token']) ||
-    !isset($_SESSION['csrf_token']) ||
+    !isset($_POST['csrf_token'], $_SESSION['csrf_token']) ||
+    !is_string($_POST['csrf_token']) ||
     !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])
 ) {
     $_SESSION['booking_message'] = "Invalid request! Please try again.";
@@ -47,46 +48,91 @@ if (
 $event_id = (int) $_POST['event_id'];
 $user_id = (int) $_SESSION['user_id'];
 
-// Check whether event exists
-$event_check = mysqli_prepare(
-    $conn,
-    "SELECT id FROM events WHERE id = ?"
-);
-
-if (!$event_check) {
-    $_SESSION['booking_message'] = "Database error!";
-    header("Location: dashboard.php");
-    exit();
-}
-
-mysqli_stmt_bind_param($event_check, "i", $event_id);
-mysqli_stmt_execute($event_check);
-
-$event_result = mysqli_stmt_get_result($event_check);
-
-if (mysqli_num_rows($event_result) === 0) {
-
-    $_SESSION['booking_message'] = "Event not found!";
-
-    mysqli_stmt_close($event_check);
-
-    header("Location: dashboard.php");
-    exit();
-}
-
-mysqli_stmt_close($event_check);
-
-
-// Insert booking
+// Check event and insert booking
 try {
 
-    $sql = "INSERT INTO bookings (user_id, event_id)
-            VALUES (?, ?)";
+    // Check whether event exists
+    $event_sql = "SELECT id FROM events WHERE id = ?";
 
-    $insert_stmt = mysqli_prepare($conn, $sql);
+    $event_stmt = mysqli_prepare($conn, $event_sql);
+
+    if (!$event_stmt) {
+        throw new Exception("Database prepare failed.");
+    }
+
+    mysqli_stmt_bind_param($event_stmt, "i", $event_id);
+
+    if (!mysqli_stmt_execute($event_stmt)) {
+        mysqli_stmt_close($event_stmt);
+        throw new Exception("Event check failed.");
+    }
+
+    $event_result = mysqli_stmt_get_result($event_stmt);
+
+    if (!$event_result) {
+        mysqli_stmt_close($event_stmt);
+        throw new Exception("Event result failed.");
+    }
+
+    if (mysqli_num_rows($event_result) === 0) {
+
+        mysqli_stmt_close($event_stmt);
+
+        $_SESSION['booking_message'] = "Event not found!";
+
+        header("Location: dashboard.php");
+        exit();
+    }
+
+    mysqli_stmt_close($event_stmt);
+
+
+    // Check duplicate booking
+    $check_sql = "SELECT id FROM bookings
+                  WHERE user_id = ? AND event_id = ?";
+
+    $check_stmt = mysqli_prepare($conn, $check_sql);
+
+    if (!$check_stmt) {
+        throw new Exception("Database prepare failed.");
+    }
+
+    mysqli_stmt_bind_param($check_stmt, "ii", $user_id, $event_id);
+
+    if (!mysqli_stmt_execute($check_stmt)) {
+        mysqli_stmt_close($check_stmt);
+        throw new Exception("Duplicate check failed.");
+    }
+
+    $check_result = mysqli_stmt_get_result($check_stmt);
+
+    if (!$check_result) {
+        mysqli_stmt_close($check_stmt);
+        throw new Exception("Duplicate result failed.");
+    }
+
+    if (mysqli_num_rows($check_result) > 0) {
+
+        mysqli_stmt_close($check_stmt);
+
+        $_SESSION['booking_message'] =
+            "You have already booked this event!";
+
+        header("Location: dashboard.php");
+        exit();
+    }
+
+    mysqli_stmt_close($check_stmt);
+
+
+    // Insert booking
+    $insert_sql = "INSERT INTO bookings (user_id, event_id)
+                   VALUES (?, ?)";
+
+    $insert_stmt = mysqli_prepare($conn, $insert_sql);
 
     if (!$insert_stmt) {
-        throw new Exception("Database error!");
+        throw new Exception("Booking prepare failed.");
     }
 
     mysqli_stmt_bind_param(
@@ -96,7 +142,10 @@ try {
         $event_id
     );
 
-    mysqli_stmt_execute($insert_stmt);
+    if (!mysqli_stmt_execute($insert_stmt)) {
+        mysqli_stmt_close($insert_stmt);
+        throw new Exception("Booking insert failed.");
+    }
 
     mysqli_stmt_close($insert_stmt);
 
@@ -105,7 +154,8 @@ try {
 
 } catch (mysqli_sql_exception $e) {
 
-    // Duplicate booking
+    error_log("Booking Database Error: " . $e->getMessage());
+
     if ((int) $e->getCode() === 1062) {
 
         $_SESSION['booking_message'] =
@@ -119,6 +169,8 @@ try {
     }
 
 } catch (Exception $e) {
+
+    error_log("Booking Error: " . $e->getMessage());
 
     $_SESSION['booking_message'] =
         "Booking Failed! Please try again.";

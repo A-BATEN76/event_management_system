@@ -1,4 +1,3 @@
-
 <?php
 
 session_start();
@@ -7,8 +6,7 @@ require_once "../config/database.php";
 
 // Check user login and role
 if (
-    !isset($_SESSION['user_id']) ||
-    !isset($_SESSION['user_role']) ||
+    !isset($_SESSION['user_id'], $_SESSION['user_role']) ||
     $_SESSION['user_role'] !== 'user'
 ) {
     header("Location: ../login.php");
@@ -35,14 +33,23 @@ $sql = "SELECT
 $stmt = mysqli_prepare($conn, $sql);
 
 if (!$stmt) {
-    die("Database error!");
+    error_log("My Bookings Prepare Error: " . mysqli_error($conn));
+    die("Unable to load bookings. Please try again later.");
 }
 
 mysqli_stmt_bind_param($stmt, "i", $user_id);
 
-mysqli_stmt_execute($stmt);
+if (!mysqli_stmt_execute($stmt)) {
+    error_log("My Bookings Execute Error: " . mysqli_stmt_error($stmt));
+    die("Unable to load bookings. Please try again later.");
+}
 
 $result = mysqli_stmt_get_result($stmt);
+
+if (!$result) {
+    error_log("My Bookings Result Error: " . mysqli_stmt_error($stmt));
+    die("Unable to load bookings. Please try again later.");
+}
 
 ?>
 

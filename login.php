@@ -12,12 +12,21 @@ if (empty($_SESSION['login_csrf_token'])) {
     $_SESSION['login_csrf_token'] = bin2hex(random_bytes(32));
 }
 
+
+// =========================
+// LOGIN PROCESS
+// =========================
+
 if (isset($_POST['login'])) {
 
     // CSRF Protection
     if (
         !isset($_POST['csrf_token']) ||
-        !hash_equals($_SESSION['login_csrf_token'], $_POST['csrf_token'])
+        !isset($_SESSION['login_csrf_token']) ||
+        !hash_equals(
+            $_SESSION['login_csrf_token'],
+            $_POST['csrf_token']
+        )
     ) {
 
         $message = "Invalid request. Please refresh the page.";
@@ -40,19 +49,46 @@ if (isset($_POST['login'])) {
 
         } else {
 
-            $sql = "SELECT * FROM users WHERE email = ?";
-            $stmt = mysqli_prepare($conn, $sql);
+            try {
 
-            if ($stmt) {
+                mysqli_begin_transaction($conn);
+
+                // Get user and lock the row during login
+                $sql = "SELECT id, name, email, password, role,
+                               is_verified, login_attempts, locked_until
+                        FROM users
+                        WHERE email = ?
+                        FOR UPDATE";
+
+                $stmt = mysqli_prepare($conn, $sql);
+
+                if (!$stmt) {
+                    throw new Exception("Database query failed.");
+                }
 
                 mysqli_stmt_bind_param($stmt, "s", $email);
-                mysqli_stmt_execute($stmt);
+
+                if (!mysqli_stmt_execute($stmt)) {
+                    mysqli_stmt_close($stmt);
+                    throw new Exception("Database query failed.");
+                }
 
                 $result = mysqli_stmt_get_result($stmt);
+                $user = mysqli_fetch_assoc($result);
 
-                if (mysqli_num_rows($result) == 1) {
+                mysqli_stmt_close($stmt);
 
-                    $user = mysqli_fetch_assoc($result);
+
+                // Account not found
+                if (!$user) {
+
+                    mysqli_rollback($conn);
+
+                    $message = "Invalid email or password.";
+
+                } else {
+
+                    $attempts = (int) $user['login_attempts'];
 
                     // Check account lock
                     if (
@@ -60,48 +96,18 @@ if (isset($_POST['login'])) {
                         strtotime($user['locked_until']) > time()
                     ) {
 
+                        mysqli_rollback($conn);
+
                         $message = "Too many failed attempts. Please try again later.";
 
-                    } elseif (
-                        !empty($user['locked_until']) &&
-                        strtotime($user['locked_until']) <= time()
-                    ) {
+                    } else {
 
                         // Reset expired lock
-                        $reset = mysqli_prepare(
-                            $conn,
-                            "UPDATE users
-                             SET login_attempts = 0,
-                                 locked_until = NULL
-                             WHERE id = ?"
-                        );
-
-                        mysqli_stmt_bind_param($reset, "i", $user['id']);
-                        mysqli_stmt_execute($reset);
-                        mysqli_stmt_close($reset);
-
-                        $user['login_attempts'] = 0;
-                        $user['locked_until'] = NULL;
-                    }
-
-                    if (
-                        empty($message) &&
-                        password_verify($password, $user['password'])
-                    ) {
-
-                        if ($user['is_verified'] != 1) {
-
-                            $message = "Please verify your email before logging in.";
-
-                        } elseif (
-                            !in_array($user['role'], ['admin', 'user'], true)
+                        if (
+                            !empty($user['locked_until']) &&
+                            strtotime($user['locked_until']) <= time()
                         ) {
 
-                            $message = "Invalid account role.";
-
-                        } else {
-
-                            // Reset failed attempts
                             $reset = mysqli_prepare(
                                 $conn,
                                 "UPDATE users
@@ -110,101 +116,185 @@ if (isset($_POST['login'])) {
                                  WHERE id = ?"
                             );
 
-                            mysqli_stmt_bind_param($reset, "i", $user['id']);
-                            mysqli_stmt_execute($reset);
+                            if (!$reset) {
+                                throw new Exception("Database update failed.");
+                            }
+
+                            mysqli_stmt_bind_param(
+                                $reset,
+                                "i",
+                                $user['id']
+                            );
+
+                            if (!mysqli_stmt_execute($reset)) {
+                                mysqli_stmt_close($reset);
+                                throw new Exception("Database update failed.");
+                            }
+
                             mysqli_stmt_close($reset);
 
-                            // Create secure session
-                            session_regenerate_id(true);
+                            $attempts = 0;
+                        }
 
-                            $_SESSION['user_id'] = $user['id'];
-                            $_SESSION['user_name'] = $user['name'];
-                            $_SESSION['user_role'] = $user['role'];
 
-                            unset($_SESSION['login_csrf_token']);
+                        // Check password
+                        if (password_verify($password, $user['password'])) {
 
-                            // Role-based Redirect
-                            if ($user['role'] === 'admin') {
+                            if ($user['is_verified'] != 1) {
 
-                                header("Location: admin/dashboard.php");
-                                exit();
+                                mysqli_rollback($conn);
+
+                                $message = "Please verify your email before logging in.";
+
+                            } elseif (
+                                !in_array(
+                                    $user['role'],
+                                    ['admin', 'user'],
+                                    true
+                                )
+                            ) {
+
+                                mysqli_rollback($conn);
+
+                                $message = "Invalid account role.";
 
                             } else {
 
-                                header("Location: user/dashboard.php");
-                                exit();
+                                // Reset failed attempts
+                                $reset = mysqli_prepare(
+                                    $conn,
+                                    "UPDATE users
+                                     SET login_attempts = 0,
+                                         locked_until = NULL
+                                     WHERE id = ?"
+                                );
 
+                                if (!$reset) {
+                                    throw new Exception("Database update failed.");
+                                }
+
+                                mysqli_stmt_bind_param(
+                                    $reset,
+                                    "i",
+                                    $user['id']
+                                );
+
+                                if (!mysqli_stmt_execute($reset)) {
+                                    mysqli_stmt_close($reset);
+                                    throw new Exception("Database update failed.");
+                                }
+
+                                mysqli_stmt_close($reset);
+
+                                mysqli_commit($conn);
+
+                                // Create secure session
+                                session_regenerate_id(true);
+
+                                $_SESSION['user_id'] = $user['id'];
+                                $_SESSION['user_name'] = $user['name'];
+                                $_SESSION['user_role'] = $user['role'];
+
+                                unset($_SESSION['login_csrf_token']);
+
+                                // Role-based redirect
+                                if ($user['role'] === 'admin') {
+
+                                    header("Location: admin/dashboard.php");
+                                    exit;
+
+                                } else {
+
+                                    header("Location: user/dashboard.php");
+                                    exit;
+
+                                }
                             }
-                        }
-
-                    } elseif (empty($message)) {
-
-                        // Increase failed login attempts
-                        $attempts = $user['login_attempts'] + 1;
-
-                        if ($attempts >= 5) {
-
-                            $lock_until = date(
-                                "Y-m-d H:i:s",
-                                time() + 300
-                            );
-
-                            $update = mysqli_prepare(
-                                $conn,
-                                "UPDATE users
-                                 SET login_attempts = ?,
-                                     locked_until = ?
-                                 WHERE id = ?"
-                            );
-
-                            mysqli_stmt_bind_param(
-                                $update,
-                                "isi",
-                                $attempts,
-                                $lock_until,
-                                $user['id']
-                            );
-
-                            mysqli_stmt_execute($update);
-                            mysqli_stmt_close($update);
-
-                            $message = "Too many failed attempts. Account locked for 5 minutes.";
 
                         } else {
 
-                            $update = mysqli_prepare(
-                                $conn,
-                                "UPDATE users
-                                 SET login_attempts = ?
-                                 WHERE id = ?"
-                            );
+                            // Increase failed login attempts
+                            $attempts++;
 
-                            mysqli_stmt_bind_param(
-                                $update,
-                                "ii",
-                                $attempts,
-                                $user['id']
-                            );
+                            if ($attempts >= 5) {
 
-                            mysqli_stmt_execute($update);
+                                $lock_until = date(
+                                    "Y-m-d H:i:s",
+                                    time() + 300
+                                );
+
+                                $update = mysqli_prepare(
+                                    $conn,
+                                    "UPDATE users
+                                     SET login_attempts = ?,
+                                         locked_until = ?
+                                     WHERE id = ?"
+                                );
+
+                                if (!$update) {
+                                    throw new Exception("Database update failed.");
+                                }
+
+                                mysqli_stmt_bind_param(
+                                    $update,
+                                    "isi",
+                                    $attempts,
+                                    $lock_until,
+                                    $user['id']
+                                );
+
+                            } else {
+
+                                $update = mysqli_prepare(
+                                    $conn,
+                                    "UPDATE users
+                                     SET login_attempts = ?
+                                     WHERE id = ?"
+                                );
+
+                                if (!$update) {
+                                    throw new Exception("Database update failed.");
+                                }
+
+                                mysqli_stmt_bind_param(
+                                    $update,
+                                    "ii",
+                                    $attempts,
+                                    $user['id']
+                                );
+                            }
+
+                            if (!mysqli_stmt_execute($update)) {
+                                mysqli_stmt_close($update);
+                                throw new Exception("Database update failed.");
+                            }
+
                             mysqli_stmt_close($update);
 
-                            $message = "Wrong Password! Attempts remaining: " . (5 - $attempts);
+                            mysqli_commit($conn);
+
+                            if ($attempts >= 5) {
+
+                                $message = "Too many failed attempts. Account locked for 5 minutes.";
+
+                            } else {
+
+                                $message = "Invalid email or password. Attempts remaining: " . (5 - $attempts);
+
+                            }
                         }
                     }
-
-                } else {
-
-                    $message = "Account not found!";
-
                 }
 
-                mysqli_stmt_close($stmt);
+            } catch (Throwable $e) {
 
-            } else {
+                try {
+                    mysqli_rollback($conn);
+                } catch (Throwable $ignored) {
+                    // Ignore rollback errors
+                }
 
-                $message = "Login could not be completed.";
-
+                $message = "Login could not be completed. Please try again.";
             }
         }
     }
@@ -244,17 +334,29 @@ if (isset($_POST['login'])) {
 
         <label>Email Address:</label><br>
 
-        <input type="email" name="email" maxlength="100" required>
+        <input
+            type="email"
+            name="email"
+            maxlength="100"
+            required
+        >
 
         <br><br>
 
         <label>Password:</label><br>
 
-        <input type="password" name="password" maxlength="72" required>
+        <input
+            type="password"
+            name="password"
+            maxlength="72"
+            required
+        >
 
         <br><br>
 
-        <button type="submit" name="login">Login</button>
+        <button type="submit" name="login">
+            Login
+        </button>
 
     </form>
 

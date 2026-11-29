@@ -1,4 +1,3 @@
-
 <?php
 
 session_start();
@@ -7,8 +6,7 @@ require_once "../config/database.php";
 
 // Check admin access
 if (
-    !isset($_SESSION['user_id']) ||
-    !isset($_SESSION['user_role']) ||
+    !isset($_SESSION['user_id'], $_SESSION['user_role']) ||
     $_SESSION['user_role'] !== 'admin'
 ) {
     header("Location: ../login.php");
@@ -16,8 +14,8 @@ if (
 }
 
 // Generate CSRF token
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+if (empty($_SESSION['manage_events_csrf_token'])) {
+    $_SESSION['manage_events_csrf_token'] = bin2hex(random_bytes(32));
 }
 
 // Get messages
@@ -33,12 +31,23 @@ $sql = "SELECT * FROM events ORDER BY event_date ASC";
 $stmt = mysqli_prepare($conn, $sql);
 
 if (!$stmt) {
-    die("Database error!");
+    error_log("Manage Events Prepare Error: " . mysqli_error($conn));
+    die("Unable to load events. Please try again later.");
 }
 
-mysqli_stmt_execute($stmt);
+if (!mysqli_stmt_execute($stmt)) {
+    error_log("Manage Events Execute Error: " . mysqli_stmt_error($stmt));
+    mysqli_stmt_close($stmt);
+    die("Unable to load events. Please try again later.");
+}
 
 $result = mysqli_stmt_get_result($stmt);
+
+if (!$result) {
+    error_log("Manage Events Result Error: " . mysqli_stmt_error($stmt));
+    mysqli_stmt_close($stmt);
+    die("Unable to load events. Please try again later.");
+}
 
 ?>
 
@@ -57,16 +66,12 @@ $result = mysqli_stmt_get_result($stmt);
 
     <style>
 
-        /* Event Actions Layout */
-
         .event-actions {
             display: flex;
             align-items: center;
             gap: 12px;
             margin: 12px 0;
         }
-
-        /* Delete Form Fix */
 
         .event-delete-form {
             display: inline-flex !important;
@@ -79,8 +84,6 @@ $result = mysqli_stmt_get_result($stmt);
             box-shadow: none !important;
             border-radius: 0 !important;
         }
-
-        /* Delete Button Fix */
 
         .event-delete-btn {
             display: inline-block !important;
@@ -103,7 +106,13 @@ $result = mysqli_stmt_get_result($stmt);
     <?php if ($success_message !== '') { ?>
 
         <p style="color: green;">
-            <?php echo htmlspecialchars($success_message, ENT_QUOTES, 'UTF-8'); ?>
+            <?php
+            echo htmlspecialchars(
+                $success_message,
+                ENT_QUOTES,
+                'UTF-8'
+            );
+            ?>
         </p>
 
     <?php } ?>
@@ -111,7 +120,13 @@ $result = mysqli_stmt_get_result($stmt);
     <?php if ($error_message !== '') { ?>
 
         <p style="color: red;">
-            <?php echo htmlspecialchars($error_message, ENT_QUOTES, 'UTF-8'); ?>
+            <?php
+            echo htmlspecialchars(
+                $error_message,
+                ENT_QUOTES,
+                'UTF-8'
+            );
+            ?>
         </p>
 
     <?php } ?>
@@ -125,30 +140,58 @@ $result = mysqli_stmt_get_result($stmt);
         <?php while ($event = mysqli_fetch_assoc($result)) { ?>
 
             <h3>
-                <?php echo htmlspecialchars($event['title'], ENT_QUOTES, 'UTF-8'); ?>
+                <?php
+                echo htmlspecialchars(
+                    $event['title'],
+                    ENT_QUOTES,
+                    'UTF-8'
+                );
+                ?>
             </h3>
 
             <p>
                 <?php
                 echo nl2br(
-                    htmlspecialchars($event['description'], ENT_QUOTES, 'UTF-8')
+                    htmlspecialchars(
+                        $event['description'],
+                        ENT_QUOTES,
+                        'UTF-8'
+                    )
                 );
                 ?>
             </p>
 
             <p>
                 Date:
-                <?php echo htmlspecialchars($event['event_date'], ENT_QUOTES, 'UTF-8'); ?>
+                <?php
+                echo htmlspecialchars(
+                    $event['event_date'],
+                    ENT_QUOTES,
+                    'UTF-8'
+                );
+                ?>
             </p>
 
             <p>
                 Time:
-                <?php echo htmlspecialchars(substr($event['event_time'], 0, 5), ENT_QUOTES, 'UTF-8'); ?>
+                <?php
+                echo htmlspecialchars(
+                    substr($event['event_time'], 0, 5),
+                    ENT_QUOTES,
+                    'UTF-8'
+                );
+                ?>
             </p>
 
             <p>
                 Location:
-                <?php echo htmlspecialchars($event['location'], ENT_QUOTES, 'UTF-8'); ?>
+                <?php
+                echo htmlspecialchars(
+                    $event['location'],
+                    ENT_QUOTES,
+                    'UTF-8'
+                );
+                ?>
             </p>
 
             <div class="event-actions">
@@ -173,7 +216,13 @@ $result = mysqli_stmt_get_result($stmt);
                     <input
                         type="hidden"
                         name="csrf_token"
-                        value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>"
+                        value="<?php
+                            echo htmlspecialchars(
+                                $_SESSION['manage_events_csrf_token'],
+                                ENT_QUOTES,
+                                'UTF-8'
+                            );
+                        ?>"
                     >
 
                     <button

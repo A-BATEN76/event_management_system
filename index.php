@@ -1,9 +1,22 @@
 
 <?php
-include "config/database.php";
 
-$sql = "SELECT * FROM events ORDER BY event_date ASC";
+require_once "config/database.php";
+
+// Fetch upcoming events only
+$sql = "SELECT id, title, description, event_date
+        FROM events
+        WHERE event_date >= CURDATE()
+        ORDER BY event_date ASC";
+
 $result = mysqli_query($conn, $sql);
+
+if (!$result) {
+    error_log("Index events query failed: " . mysqli_error($conn));
+    http_response_code(500);
+    die("Unable to load events. Please try again later.");
+}
+
 ?>
 
 <!DOCTYPE html>
@@ -65,7 +78,6 @@ $result = mysqli_query($conn, $sql);
             color: white;
         }
 
-
         /* Welcome Banner */
 
         .welcome-section {
@@ -111,7 +123,6 @@ $result = mysqli_query($conn, $sql);
             transform: translateY(-4px);
         }
 
-
         /* Animations */
 
         @keyframes slideUp {
@@ -146,7 +157,6 @@ $result = mysqli_query($conn, $sql);
             }
         }
 
-
         /* Upcoming Events Heading */
 
         .events-heading {
@@ -166,106 +176,108 @@ $result = mysqli_query($conn, $sql);
             color: #7c3aed;
             margin-top: 12px;
             letter-spacing: 0.3px;
-        }      
-/* Premium Event Cards */
+        }
 
-.events-container {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 360px));
-    justify-content: center;
-    gap: 30px;
-    padding: 0 10px 35px;
-}
+        /* Premium Event Cards */
 
-.event-card {
-    position: relative;
-    background: linear-gradient(145deg, #ffffff, #fcfaff);
-    padding: 30px;
-    border-radius: 22px;
-    border: 1px solid #eee7ff;
-    border-top: 5px solid #9333ea;
-    box-shadow: 0 10px 30px rgba(76, 29, 149, 0.09);
-    transition: all 0.35s ease;
-    overflow: hidden;
-}
+        .events-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 360px));
+            justify-content: center;
+            gap: 30px;
+            padding: 0 10px 35px;
+        }
 
-.event-card:hover {
-    transform: translateY(-10px);
-    box-shadow: 0 20px 40px rgba(109, 40, 217, 0.17);
-    border-color: #d8b4fe;
-}
+        .event-card {
+            position: relative;
+            background: linear-gradient(145deg, #ffffff, #fcfaff);
+            padding: 30px;
+            border-radius: 22px;
+            border: 1px solid #eee7ff;
+            border-top: 5px solid #9333ea;
+            box-shadow: 0 10px 30px rgba(76, 29, 149, 0.09);
+            transition: all 0.35s ease;
+            overflow: hidden;
+        }
 
-.card-icon {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 25px;
-}
+        .event-card:hover {
+            transform: translateY(-10px);
+            box-shadow: 0 20px 40px rgba(109, 40, 217, 0.17);
+            border-color: #d8b4fe;
+        }
 
-.card-icon span:first-child {
-    font-size: 30px;
-    background: #f3e8ff;
-    width: 55px;
-    height: 55px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 15px;
-}
+        .card-icon {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 25px;
+        }
 
-.event-label {
-    background: linear-gradient(135deg, #f3e8ff, #e9d5ff);
-    color: #7e22ce;
-    padding: 8px 13px;
-    border-radius: 30px;
-    font-size: 10px;
-    font-weight: 800;
-    letter-spacing: 0.8px;
-}
+        .card-icon span:first-child {
+            font-size: 30px;
+            background: #f3e8ff;
+            width: 55px;
+            height: 55px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 15px;
+        }
 
-.event-card h3 {
-    color: #4c1d95;
-    font-size: 23px;
-    margin-bottom: 13px;
-}
+        .event-label {
+            background: linear-gradient(135deg, #f3e8ff, #e9d5ff);
+            color: #7e22ce;
+            padding: 8px 13px;
+            border-radius: 30px;
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.8px;
+        }
 
-.event-card p {
-    color: #64748b;
-    font-size: 15px;
-    line-height: 1.8;
-}
+        .event-card h3 {
+            color: #4c1d95;
+            font-size: 23px;
+            margin-bottom: 13px;
+        }
 
-.event-date {
-    display: inline-flex;
-    align-items: center;
-    gap: 9px;
-    background: #f3e8ff;
-    color: #6d28d9;
-    padding: 10px 16px;
-    border-radius: 30px;
-    font-size: 13px;
-    font-weight: 700;
-    margin-top: 18px;
-}
+        .event-card p {
+            color: #64748b;
+            font-size: 15px;
+            line-height: 1.8;
+        }
 
-.details-button {
-    display: inline-block;
-    margin-top: 22px;
-    background: linear-gradient(135deg, #6d28d9, #9333ea);
-    color: white;
-    padding: 13px 23px;
-    border-radius: 11px;
-    font-weight: 700;
-    transition: all 0.3s ease;
-    box-shadow: 0 5px 15px rgba(109, 40, 217, 0.18);
-}
+        .event-date {
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+            background: #f3e8ff;
+            color: #6d28d9;
+            padding: 10px 16px;
+            border-radius: 30px;
+            font-size: 13px;
+            font-weight: 700;
+            margin-top: 18px;
+        }
 
-.details-button:hover {
-    background: linear-gradient(135deg, #4c1d95, #7e22ce);
-    color: white;
-    transform: translateY(-3px);
-    box-shadow: 0 9px 20px rgba(109, 40, 217, 0.28);
-}
+        .details-button {
+            display: inline-block;
+            margin-top: 22px;
+            background: linear-gradient(135deg, #6d28d9, #9333ea);
+            color: white;
+            padding: 13px 23px;
+            border-radius: 11px;
+            font-weight: 700;
+            transition: all 0.3s ease;
+            box-shadow: 0 5px 15px rgba(109, 40, 217, 0.18);
+        }
+
+        .details-button:hover {
+            background: linear-gradient(135deg, #4c1d95, #7e22ce);
+            color: white;
+            transform: translateY(-3px);
+            box-shadow: 0 9px 20px rgba(109, 40, 217, 0.28);
+        }
+
         /* Mobile Responsive */
 
         @media (max-width: 600px) {
@@ -347,7 +359,6 @@ $result = mysqli_query($conn, $sql);
 
     </nav>
 
-
     <!-- Welcome Banner -->
 
     <div class="welcome-section">
@@ -368,7 +379,6 @@ $result = mysqli_query($conn, $sql);
 
     </div>
 
-
     <!-- Upcoming Events -->
 
     <div id="upcoming-events">
@@ -382,7 +392,6 @@ $result = mysqli_query($conn, $sql);
             </p>
 
         </div>
-
 
         <div class="events-container">
 
@@ -403,26 +412,44 @@ $result = mysqli_query($conn, $sql);
                         </div>
 
                         <h3>
-                            <?php echo htmlspecialchars($event['title']); ?>
+                            <?php
+                            echo htmlspecialchars(
+                                $event['title'],
+                                ENT_QUOTES,
+                                'UTF-8'
+                            );
+                            ?>
                         </h3>
 
                         <p>
-                            <?php echo htmlspecialchars($event['description']); ?>
+                            <?php
+                            echo htmlspecialchars(
+                                $event['description'],
+                                ENT_QUOTES,
+                                'UTF-8'
+                            );
+                            ?>
                         </p>
 
                         <div class="event-date">
 
                             <span>📅</span>
 
-                            <?php echo htmlspecialchars($event['event_date']); ?>
+                            <?php
+                            echo htmlspecialchars(
+                                $event['event_date'],
+                                ENT_QUOTES,
+                                'UTF-8'
+                            );
+                            ?>
 
                         </div>
 
-                        <a class="details-button"
-                           href="event_details.php?id=<?php echo $event['id']; ?>">
-
+                        <a
+                            class="details-button"
+                            href="event_details.php?id=<?php echo (int)$event['id']; ?>"
+                        >
                             View Details →
-
                         </a>
 
                     </div>
@@ -432,7 +459,7 @@ $result = mysqli_query($conn, $sql);
             <?php } else { ?>
 
                 <div class="empty-message">
-                    No events available right now.
+                    No upcoming events available right now.
                 </div>
 
             <?php } ?>
@@ -444,3 +471,9 @@ $result = mysqli_query($conn, $sql);
 </body>
 
 </html>
+
+<?php
+
+mysqli_free_result($result);
+
+?>

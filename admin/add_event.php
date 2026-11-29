@@ -1,4 +1,3 @@
-
 <?php
 
 session_start();
@@ -7,8 +6,7 @@ require_once "../config/database.php";
 
 // Check admin access
 if (
-    !isset($_SESSION['user_id']) ||
-    !isset($_SESSION['user_role']) ||
+    !isset($_SESSION['user_id'], $_SESSION['user_role']) ||
     $_SESSION['user_role'] !== 'admin'
 ) {
     header("Location: ../login.php");
@@ -22,11 +20,12 @@ if (empty($_SESSION['event_csrf_token'])) {
 
 $message = "";
 
-if (isset($_POST['add_event'])) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_event'])) {
 
     // CSRF Protection
     if (
-        !isset($_POST['csrf_token']) ||
+        !isset($_POST['csrf_token'], $_SESSION['event_csrf_token']) ||
+        !is_string($_POST['csrf_token']) ||
         !hash_equals($_SESSION['event_csrf_token'], $_POST['csrf_token'])
     ) {
 
@@ -34,85 +33,141 @@ if (isset($_POST['add_event'])) {
 
     } else {
 
-        $title = trim($_POST['title'] ?? '');
-        $description = trim($_POST['description'] ?? '');
+        // Read inputs safely
+        $title = $_POST['title'] ?? '';
+        $description = $_POST['description'] ?? '';
         $event_date = $_POST['event_date'] ?? '';
         $event_time = $_POST['event_time'] ?? '';
-        $location = trim($_POST['location'] ?? '');
+        $location = $_POST['location'] ?? '';
 
-        $created_by = $_SESSION['user_id'];
+        // Check input types
+        if (
+            !is_string($title) ||
+            !is_string($description) ||
+            !is_string($event_date) ||
+            !is_string($event_time) ||
+            !is_string($location)
+        ) {
 
-        // Validate inputs
-        if ($title === '' || strlen($title) > 150) {
-
-            $message = "Event title must be between 1 and 150 characters.";
-
-        } elseif ($description === '') {
-
-            $message = "Description is required.";
-
-        } elseif ($event_date === '') {
-
-            $message = "Event date is required.";
-
-        } elseif (!DateTime::createFromFormat('Y-m-d', $event_date) ||
-                  DateTime::createFromFormat('Y-m-d', $event_date)->format('Y-m-d') !== $event_date) {
-
-            $message = "Please enter a valid event date.";
-
-        } elseif ($event_time === '' ||
-                  !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $event_time)) {
-
-            $message = "Please enter a valid event time.";
-
-        } elseif ($location === '' || strlen($location) > 255) {
-
-            $message = "Location must be between 1 and 255 characters.";
+            $message = "Invalid input!";
 
         } else {
 
-            $sql = "INSERT INTO events
-                    (title, description, event_date, event_time, location, created_by)
-                    VALUES (?, ?, ?, ?, ?, ?)";
+            $title = trim($title);
+            $description = trim($description);
+            $event_date = trim($event_date);
+            $event_time = trim($event_time);
+            $location = trim($location);
 
-            $stmt = mysqli_prepare($conn, $sql);
+            $created_by = (int) $_SESSION['user_id'];
 
-            if ($stmt) {
+            // Validate inputs
+            if (
+                $title === '' ||
+                (function_exists('mb_strlen')
+                    ? mb_strlen($title, 'UTF-8')
+                    : strlen($title)) > 150
+            ) {
 
-                mysqli_stmt_bind_param(
-                    $stmt,
-                    "sssssi",
-                    $title,
-                    $description,
-                    $event_date,
-                    $event_time,
-                    $location,
-                    $created_by
-                );
+                $message = "Event title must be between 1 and 150 characters.";
 
-                if (mysqli_stmt_execute($stmt)) {
+            } elseif ($description === '') {
 
-                    mysqli_stmt_close($stmt);
+                $message = "Description is required.";
 
-                    $_SESSION['success_message'] = "Event Added Successfully!";
+            } elseif ($event_date === '') {
 
-                    unset($_SESSION['event_csrf_token']);
-
-                    header("Location: dashboard.php");
-                    exit();
-
-                } else {
-
-                    $message = "Event Adding Failed!";
-
-                }
-
-                mysqli_stmt_close($stmt);
+                $message = "Event date is required.";
 
             } else {
 
-                $message = "Could not prepare event information.";
+                // Strict date validation
+                $date_object = DateTime::createFromFormat('!Y-m-d', $event_date);
+                $date_errors = DateTime::getLastErrors();
 
+                if (
+                    !$date_object ||
+                    $date_object->format('Y-m-d') !== $event_date ||
+                    ($date_errors !== false &&
+                        ($date_errors['warning_count'] > 0 ||
+                         $date_errors['error_count'] > 0))
+                ) {
+
+                    $message = "Please enter a valid event date.";
+
+                } elseif (
+                    !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $event_time)
+                ) {
+
+                    $message = "Please enter a valid event time.";
+
+                } elseif (
+                    $location === '' ||
+                    (function_exists('mb_strlen')
+                        ? mb_strlen($location, 'UTF-8')
+                        : strlen($location)) > 255
+                ) {
+
+                    $message = "Location must be between 1 and 255 characters.";
+
+                } else {
+
+                    // Insert event using prepared statement
+                    $sql = "INSERT INTO events
+                            (title, description, event_date, event_time, location, created_by)
+                            VALUES (?, ?, ?, ?, ?, ?)";
+
+                    $stmt = mysqli_prepare($conn, $sql);
+
+                    if ($stmt) {
+
+                        mysqli_stmt_bind_param(
+                            $stmt,
+                            "sssssi",
+                            $title,
+                            $description,
+                            $event_date,
+                            $event_time,
+                            $location,
+                            $created_by
+                        );
+
+                        if (mysqli_stmt_execute($stmt)) {
+
+                            mysqli_stmt_close($stmt);
+
+                            $_SESSION['success_message'] =
+                                "Event Added Successfully!";
+
+                            unset($_SESSION['event_csrf_token']);
+
+                            header("Location: dashboard.php");
+                            exit();
+
+                        } else {
+
+                            error_log(
+                                "Add Event Error: " .
+                                mysqli_stmt_error($stmt)
+                            );
+
+                            $message = "Event Adding Failed! Please try again.";
+
+                        }
+
+                        mysqli_stmt_close($stmt);
+
+                    } else {
+
+                        error_log(
+                            "Add Event Prepare Error: " .
+                            mysqli_error($conn)
+                        );
+
+                        $message = "Could not prepare event information.";
+
+                    }
+                }
             }
         }
     }
@@ -126,6 +181,7 @@ if (isset($_POST['add_event'])) {
 <head>
 
     <meta charset="UTF-8">
+
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>Add Event</title>
@@ -139,7 +195,9 @@ if (isset($_POST['add_event'])) {
     <h1>Add New Event</h1>
 
     <p>
-        <?php echo htmlspecialchars($message, ENT_QUOTES, 'UTF-8'); ?>
+        <?php
+        echo htmlspecialchars($message, ENT_QUOTES, 'UTF-8');
+        ?>
     </p>
 
     <form method="POST">
@@ -147,12 +205,23 @@ if (isset($_POST['add_event'])) {
         <input
             type="hidden"
             name="csrf_token"
-            value="<?php echo htmlspecialchars($_SESSION['event_csrf_token'], ENT_QUOTES, 'UTF-8'); ?>"
+            value="<?php
+                echo htmlspecialchars(
+                    $_SESSION['event_csrf_token'],
+                    ENT_QUOTES,
+                    'UTF-8'
+                );
+            ?>"
         >
 
         <label>Event Title:</label><br>
 
-        <input type="text" name="title" maxlength="150" required>
+        <input
+            type="text"
+            name="title"
+            maxlength="150"
+            required
+        >
 
         <br><br>
 
@@ -176,7 +245,12 @@ if (isset($_POST['add_event'])) {
 
         <label>Location:</label><br>
 
-        <input type="text" name="location" maxlength="255" required>
+        <input
+            type="text"
+            name="location"
+            maxlength="255"
+            required
+        >
 
         <br><br>
 

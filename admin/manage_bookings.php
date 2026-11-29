@@ -7,8 +7,7 @@ require_once "../config/database.php";
 
 // Admin access check
 if (
-    !isset($_SESSION['user_id']) ||
-    !isset($_SESSION['user_role']) ||
+    !isset($_SESSION['user_id'], $_SESSION['user_role']) ||
     $_SESSION['user_role'] !== 'admin'
 ) {
     header("Location: ../login.php");
@@ -16,7 +15,11 @@ if (
 }
 
 // Generate CSRF token
-if (empty($_SESSION['csrf_token'])) {
+if (
+    !isset($_SESSION['csrf_token']) ||
+    !is_string($_SESSION['csrf_token']) ||
+    $_SESSION['csrf_token'] === ''
+) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
@@ -47,7 +50,9 @@ $sql = "SELECT
 $result = mysqli_query($conn, $sql);
 
 if (!$result) {
-    die("Unable to load bookings. Please try again.");
+    error_log("Manage bookings query failed: " . mysqli_error($conn));
+    http_response_code(500);
+    die("Unable to load bookings. Please try again later.");
 }
 
 ?>
@@ -56,23 +61,17 @@ if (!$result) {
 <html lang="en">
 
 <head>
-
     <meta charset="UTF-8">
-
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>Manage Bookings</title>
-
     <link rel="stylesheet" href="../assets/style.css">
-
 </head>
 
 <body>
 
     <h1>Manage All Bookings</h1>
 
-    <!-- Status Message -->
-    <?php if (!empty($booking_status_message)) { ?>
+    <?php if ($booking_status_message !== "") { ?>
 
         <p>
             <?php
@@ -98,15 +97,11 @@ if (!$result) {
 
             <p>
                 Booking ID:
-
-                <?php
-                echo htmlspecialchars((string)$booking['booking_id'], ENT_QUOTES, 'UTF-8');
-                ?>
+                <?php echo (int)$booking['booking_id']; ?>
             </p>
 
             <p>
                 User:
-
                 <?php
                 echo htmlspecialchars($booking['name'], ENT_QUOTES, 'UTF-8');
                 ?>
@@ -114,7 +109,6 @@ if (!$result) {
 
             <p>
                 Email:
-
                 <?php
                 echo htmlspecialchars($booking['email'], ENT_QUOTES, 'UTF-8');
                 ?>
@@ -122,7 +116,6 @@ if (!$result) {
 
             <p>
                 Event Date:
-
                 <?php
                 echo htmlspecialchars($booking['event_date'], ENT_QUOTES, 'UTF-8');
                 ?>
@@ -130,15 +123,17 @@ if (!$result) {
 
             <p>
                 Event Time:
-
                 <?php
-                echo htmlspecialchars(substr($booking['event_time'], 0, 5), ENT_QUOTES, 'UTF-8');
+                echo htmlspecialchars(
+                    substr((string)$booking['event_time'], 0, 5),
+                    ENT_QUOTES,
+                    'UTF-8'
+                );
                 ?>
             </p>
 
             <p>
                 Location:
-
                 <?php
                 echo htmlspecialchars($booking['location'], ENT_QUOTES, 'UTF-8');
                 ?>
@@ -146,7 +141,6 @@ if (!$result) {
 
             <p>
                 Booking Status:
-
                 <?php
                 echo htmlspecialchars($booking['status'], ENT_QUOTES, 'UTF-8');
                 ?>
@@ -154,13 +148,10 @@ if (!$result) {
 
             <p>
                 Booking Date:
-
                 <?php
                 echo htmlspecialchars($booking['booking_date'], ENT_QUOTES, 'UTF-8');
                 ?>
             </p>
-
-            <!-- Approve and Cancel Buttons -->
 
             <?php if ($booking['status'] === 'pending') { ?>
 
@@ -169,7 +160,13 @@ if (!$result) {
                     <input
                         type="hidden"
                         name="csrf_token"
-                        value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>"
+                        value="<?php
+                        echo htmlspecialchars(
+                            $_SESSION['csrf_token'],
+                            ENT_QUOTES,
+                            'UTF-8'
+                        );
+                        ?>"
                     >
 
                     <input
