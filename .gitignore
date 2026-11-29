@@ -1,4 +1,9 @@
 *.log
 *.tmp
 .env
-config/secrets.php
+
+/config/database.php
+/config/mail_config.php
+/config/test_connection.php
+
+/vendor/
