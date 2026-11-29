@@ -1,6 +1,8 @@
 
 <?php
 
+session_start();
+
 require_once "config/database.php";
 
 // Fetch upcoming events only
@@ -349,11 +351,36 @@ if (!$result) {
 
             <a href="index.php">Home</a>
 
-            <a href="login.php">Login</a>
+            <?php if (isset($_SESSION['user_id'], $_SESSION['user_name'], $_SESSION['user_role'])) { ?>
 
-            <a href="register.php" class="register-btn">
-                Register
-            </a>
+                <span>
+                    Welcome,
+                    <?php
+                    echo htmlspecialchars(
+                        $_SESSION['user_name'],
+                        ENT_QUOTES,
+                        'UTF-8'
+                    );
+                    ?>
+                </span>
+
+                <?php if ($_SESSION['user_role'] === 'admin') { ?>
+                    <a href="admin/dashboard.php">Dashboard</a>
+                <?php } elseif ($_SESSION['user_role'] === 'user') { ?>
+                    <a href="user/dashboard.php">Dashboard</a>
+                <?php } ?>
+
+                <a href="logout.php" class="register-btn">Logout</a>
+
+            <?php } else { ?>
+
+                <a href="login.php">Login</a>
+
+                <a href="register.php" class="register-btn">
+                    Register
+                </a>
+
+            <?php } ?>
 
         </div>
 
