@@ -1,3 +1,4 @@
+
 @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
 
 :root {
@@ -175,30 +176,7 @@ hr {
     margin: 28px 0;
 }
 
-/* Responsive */
-
-@media (max-width: 600px) {
-    body {
-        padding: 16px;
-    }
-
-    h1 {
-        font-size: 26px;
-    }
-
-    form {
-        padding: 22px;
-        max-width: 100%;
-    }
-
-    table {
-        font-size: 12px;
-    }
-
-    th, td {
-        padding: 9px;
-    }
-    /* Welcome Hero Section */
+/* Welcome Hero Section */
 
 .welcome-section {
     min-height: 350px;
@@ -257,11 +235,6 @@ hr {
     }
 }
 
-@media (max-width: 600px) {
-    .welcome-section h1 {
-        font-size: 27px;
-    }
-}
 /* Navigation Bar */
 
 .navbar {
@@ -293,6 +266,11 @@ hr {
 
 /* Subtitle Improvement */
 
+.events-heading {
+    margin-top: 35px;
+    margin-bottom: 35px;
+}
+
 .events-heading p {
     font-size: 18px;
     color: #7c3aed;
@@ -300,28 +278,6 @@ hr {
     margin-top: 10px;
     letter-spacing: 0.3px;
     line-height: 1.8;
-}
-
-.events-heading {
-    margin-top: 35px;
-    margin-bottom: 35px;
-}
-
-/* Mobile Navigation */
-
-@media (max-width: 600px) {
-    .navbar {
-        flex-direction: column;
-        gap: 12px;
-    }
-
-    .navbar .nav-links a {
-        margin: 0 8px;
-    }
-
-    .events-heading p {
-        font-size: 16px;
-    }
 }
 
 /* Manage Events Delete Form Fix */
@@ -348,4 +304,157 @@ hr {
     display: inline-block !important;
 }
 
+/* Registration Form - Remove Global White Form Design */
+
+.register-form {
+    background: transparent !important;
+    max-width: none !important;
+    width: 100%;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+}
+
+/* Registration Inputs */
+
+.register-form .form-group input {
+    margin: 0;
+}
+
+/* Registration Labels */
+
+.register-form .form-group label {
+    color: #ffffff;
+}
+
+/* Registration Button */
+
+.register-form .register-button {
+    width: 100%;
+}
+
+/* Responsive */
+
+@media (max-width: 600px) {
+
+    body {
+        padding: 16px;
+    }
+
+    h1 {
+        font-size: 26px;
+    }
+
+    form {
+        padding: 22px;
+        max-width: 100%;
+    }
+
+    table {
+        font-size: 12px;
+    }
+
+    th,
+    td {
+        padding: 9px;
+    }
+
+    .welcome-section h1 {
+        font-size: 27px;
+    }
+
+    .navbar {
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .navbar .nav-links a {
+        margin: 0 8px;
+    }
+
+    .events-heading p {
+        font-size: 16px;
+    }
+}
+
+/* FINAL REGISTRATION PAGE OVERRIDES */
+
+body:has(.register-wrapper) {
+    min-height: 100vh;
+    padding: 35px 20px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background:
+        radial-gradient(circle at 5% 5%, #9225ed 0%, transparent 30%),
+        radial-gradient(circle at 95% 10%, #a21cff 0%, transparent 30%),
+        linear-gradient(135deg, #18004f, #300078, #21005f);
+}
+
+body:has(.register-wrapper) .register-wrapper {
+    width: 100%;
+    max-width: 665px;
+    margin: auto;
+}
+
+body:has(.register-wrapper) .register-form {
+    background: transparent !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+}
+
+body:has(.register-wrapper) .register-heading {
+    text-align: center !important;
+}
+
+body:has(.register-wrapper) .register-heading h1 {
+    text-align: center !important;
+    color: #ffffff !important;
+    font-size: 43px;
+}
+
+body:has(.register-wrapper) .form-group label {
+    display: block;
+    color: #ffffff !important;
+    font-size: 17px;
+    margin-bottom: 10px;
+}
+
+body:has(.register-wrapper) .form-group input {
+    background: rgba(255,255,255,0.12) !important;
+    color: #ffffff !important;
+    border: 1.5px solid #c77aff !important;
+    margin: 0 !important;
+}
+
+body:has(.register-wrapper) .form-group input::placeholder {
+    color: #e8d5ff !important;
+    opacity: 1 !important;
+}
+
+body:has(.register-wrapper) .input-icon,
+body:has(.register-wrapper) .password-toggle {
+    color: #f0d9ff !important;
+}
+
+body:has(.register-wrapper) .login-section {
+    color: #ffffff !important;
+}
+
+body:has(.register-wrapper) .login-section a {
+    color: #f0a5ff !important;
+}
+
+@media (max-width: 600px) {
+    body:has(.register-wrapper) .register-heading h1 {
+        font-size: 32px;
+    }
 }

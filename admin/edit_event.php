@@ -1,3 +1,4 @@
+
 <?php
 
 session_start();
@@ -96,6 +97,7 @@ if (
         $description = $_POST['description'] ?? '';
         $event_date = $_POST['event_date'] ?? '';
         $event_time = $_POST['event_time'] ?? '';
+        $registration_deadline = $_POST['registration_deadline'] ?? '';
         $location = $_POST['location'] ?? '';
 
         if (
@@ -103,6 +105,7 @@ if (
             !is_string($description) ||
             !is_string($event_date) ||
             !is_string($event_time) ||
+            !is_string($registration_deadline) ||
             !is_string($location)
         ) {
 
@@ -114,6 +117,7 @@ if (
             $description = trim($description);
             $event_date = trim($event_date);
             $event_time = trim($event_time);
+            $registration_deadline = trim($registration_deadline);
             $location = trim($location);
 
             // Input validation
@@ -147,6 +151,10 @@ if (
 
                 $message = "Please enter a valid event time.";
 
+            } elseif ($registration_deadline === '') {
+
+                $message = "Registration deadline is required.";
+
             } elseif (
                 $location === '' ||
                 (function_exists('mb_strlen')
@@ -158,64 +166,106 @@ if (
 
             } else {
 
-                // Update event
-                $sql = "UPDATE events
-                        SET title = ?,
-                            description = ?,
-                            event_date = ?,
-                            event_time = ?,
-                            location = ?
-                        WHERE id = ?";
+                // Validate registration deadline
+                $deadline_object = DateTime::createFromFormat(
+                    '!Y-m-d\TH:i',
+                    $registration_deadline
+                );
 
-                $stmt = mysqli_prepare($conn, $sql);
+                $deadline_errors = DateTime::getLastErrors();
 
-                if ($stmt) {
+                if (
+                    !$deadline_object ||
+                    $deadline_object->format('Y-m-d\TH:i') !== $registration_deadline ||
+                    ($deadline_errors !== false &&
+                        ($deadline_errors['warning_count'] > 0 ||
+                         $deadline_errors['error_count'] > 0))
+                ) {
 
-                    mysqli_stmt_bind_param(
-                        $stmt,
-                        "sssssi",
-                        $title,
-                        $description,
-                        $event_date,
-                        $event_time,
-                        $location,
-                        $id
-                    );
-
-                    if (mysqli_stmt_execute($stmt)) {
-
-                        mysqli_stmt_close($stmt);
-
-                        unset($_SESSION['edit_event_csrf_token']);
-
-                        $_SESSION['success_message'] =
-                            "Event Updated Successfully!";
-
-                        header("Location: manage_events.php");
-                        exit();
-
-                    } else {
-
-                        error_log(
-                            "Edit Event Update Error: " .
-                            mysqli_stmt_error($stmt)
-                        );
-
-                        $message = "Update Failed! Please try again.";
-
-                    }
-
-                    mysqli_stmt_close($stmt);
+                    $message = "Please enter a valid registration deadline.";
 
                 } else {
 
-                    error_log(
-                        "Edit Event Prepare Error: " .
-                        mysqli_error($conn)
+                    // Create event date and time object
+                    $event_datetime = DateTime::createFromFormat(
+                        '!Y-m-d H:i',
+                        $event_date . ' ' . $event_time
                     );
 
-                    $message = "Database error!";
+                    // Deadline must be before event start
+                    if ($deadline_object >= $event_datetime) {
 
+                        $message = "Registration deadline must be before the event date and time.";
+
+                    } else {
+
+                        // Convert deadline to MySQL DATETIME format
+                        $registration_deadline_db = $deadline_object->format(
+                            'Y-m-d H:i:s'
+                        );
+
+                        // Update event
+                        $sql = "UPDATE events
+                                SET title = ?,
+                                    description = ?,
+                                    event_date = ?,
+                                    event_time = ?,
+                                    location = ?,
+                                    registration_deadline = ?
+                                WHERE id = ?";
+
+                        $stmt = mysqli_prepare($conn, $sql);
+
+                        if ($stmt) {
+
+                            mysqli_stmt_bind_param(
+                                $stmt,
+                                "ssssssi",
+                                $title,
+                                $description,
+                                $event_date,
+                                $event_time,
+                                $location,
+                                $registration_deadline_db,
+                                $id
+                            );
+
+                            if (mysqli_stmt_execute($stmt)) {
+
+                                mysqli_stmt_close($stmt);
+
+                                unset($_SESSION['edit_event_csrf_token']);
+
+                                $_SESSION['success_message'] =
+                                    "Event Updated Successfully!";
+
+                                header("Location: manage_events.php");
+                                exit();
+
+                            } else {
+
+                                error_log(
+                                    "Edit Event Update Error: " .
+                                    mysqli_stmt_error($stmt)
+                                );
+
+                                $message = "Update Failed! Please try again.";
+
+                            }
+
+                            mysqli_stmt_close($stmt);
+
+                        } else {
+
+                            error_log(
+                                "Edit Event Prepare Error: " .
+                                mysqli_error($conn)
+                            );
+
+                            $message = "Database error!";
+
+                        }
+                    }
                 }
             }
 
@@ -224,9 +274,34 @@ if (
             $event['description'] = $description;
             $event['event_date'] = $event_date;
             $event['event_time'] = $event_time;
+            $event['registration_deadline'] = $registration_deadline;
             $event['location'] = $location;
         }
     }
+}
+
+// Format existing deadline for datetime-local input
+$deadline_value = '';
+
+if (!empty($event['registration_deadline'])) {
+
+    $existing_deadline = DateTime::createFromFormat(
+        'Y-m-d H:i:s',
+        $event['registration_deadline']
+    );
+
+    if ($existing_deadline) {
+        $deadline_value = $existing_deadline->format('Y-m-d\TH:i');
+    }
+}
+
+// Use submitted value if available
+if (
+    $_SERVER['REQUEST_METHOD'] === 'POST' &&
+    isset($_POST['registration_deadline']) &&
+    is_string($_POST['registration_deadline'])
+) {
+    $deadline_value = $_POST['registration_deadline'];
 }
 
 ?>
@@ -312,6 +387,19 @@ if (
             name="event_time"
             value="<?php
                 echo htmlspecialchars(substr($event['event_time'], 0, 5), ENT_QUOTES, 'UTF-8');
+            ?>"
+            required
+        >
+
+        <br><br>
+
+        <label>Registration Deadline:</label><br>
+
+        <input
+            type="datetime-local"
+            name="registration_deadline"
+            value="<?php
+                echo htmlspecialchars($deadline_value, ENT_QUOTES, 'UTF-8');
             ?>"
             required
         >

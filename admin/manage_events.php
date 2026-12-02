@@ -1,8 +1,12 @@
+
 <?php
 
 session_start();
 
 require_once "../config/database.php";
+
+// Bangladesh local timezone
+date_default_timezone_set('Asia/Dhaka');
 
 // Check admin access
 if (
@@ -25,8 +29,42 @@ $error_message = $_SESSION['error_message'] ?? '';
 unset($_SESSION['success_message']);
 unset($_SESSION['error_message']);
 
-// Fetch events
-$sql = "SELECT * FROM events ORDER BY event_date ASC";
+// Fetch events with booking statistics
+$sql = "
+    SELECT
+        e.*,
+
+        (
+            SELECT COUNT(*)
+            FROM bookings b
+            WHERE b.event_id = e.id
+            AND b.status IN ('pending', 'approved')
+        ) AS total_applications,
+
+        (
+            SELECT COUNT(*)
+            FROM bookings b
+            WHERE b.event_id = e.id
+            AND b.status = 'pending'
+        ) AS pending_applications,
+
+        (
+            SELECT COUNT(*)
+            FROM bookings b
+            WHERE b.event_id = e.id
+            AND b.status = 'approved'
+        ) AS approved_participants,
+
+        (
+            SELECT COUNT(*)
+            FROM bookings b
+            WHERE b.event_id = e.id
+            AND b.status = 'cancelled'
+        ) AS cancelled_applications
+
+    FROM events e
+    ORDER BY e.event_date ASC
+";
 
 $stmt = mysqli_prepare($conn, $sql);
 
@@ -93,6 +131,41 @@ if (!$result) {
             margin: 0 !important;
             border-radius: 9px;
             cursor: pointer;
+        }
+
+        .event-stats {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin: 15px 0;
+        }
+
+        .event-stat {
+            padding: 12px 16px;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            min-width: 145px;
+        }
+
+        .event-stat strong {
+            display: block;
+            font-size: 22px;
+            margin-top: 5px;
+        }
+
+        .registration-open {
+            color: green;
+            font-weight: bold;
+        }
+
+        .registration-closed {
+            color: red;
+            font-weight: bold;
+        }
+
+        .deadline-not-set {
+            color: #b7791f;
+            font-weight: bold;
         }
 
     </style>
@@ -193,6 +266,103 @@ if (!$result) {
                 );
                 ?>
             </p>
+
+            <hr>
+
+            <h4>Registration Information</h4>
+
+            <p>
+                Registration Deadline:
+
+                <?php if (!empty($event['registration_deadline'])) { ?>
+
+                    <?php
+                    $deadline = new DateTime(
+                        $event['registration_deadline']
+                    );
+
+                    echo htmlspecialchars(
+                        $deadline->format('d M Y, h:i A'),
+                        ENT_QUOTES,
+                        'UTF-8'
+                    );
+                    ?>
+
+                <?php } else { ?>
+
+                    <span class="deadline-not-set">
+                        Deadline Not Set
+                    </span>
+
+                <?php } ?>
+
+            </p>
+
+            <?php
+            $total_applications = (int) $event['total_applications'];
+            $pending_applications = (int) $event['pending_applications'];
+            $approved_participants = (int) $event['approved_participants'];
+            $cancelled_applications = (int) $event['cancelled_applications'];
+            ?>
+
+            <div class="event-stats">
+
+                <div class="event-stat">
+                    Total Applications
+                    <strong>
+                        <?php echo $total_applications; ?>
+                    </strong>
+                </div>
+
+                <div class="event-stat">
+                    Pending Applications
+                    <strong>
+                        <?php echo $pending_applications; ?>
+                    </strong>
+                </div>
+
+                <div class="event-stat">
+                    Approved Participants
+                    <strong>
+                        <?php echo $approved_participants; ?>
+                    </strong>
+                </div>
+
+                <div class="event-stat">
+                    Cancelled Applications
+                    <strong>
+                        <?php echo $cancelled_applications; ?>
+                    </strong>
+                </div>
+
+            </div>
+
+            <p>
+                Registration Status:
+
+                <?php if (empty($event['registration_deadline'])) { ?>
+
+                    <span class="deadline-not-set">
+                        Deadline Not Set
+                    </span>
+
+                <?php } elseif ($deadline > new DateTime()) { ?>
+
+                    <span class="registration-open">
+                        Open
+                    </span>
+
+                <?php } else { ?>
+
+                    <span class="registration-closed">
+                        Closed
+                    </span>
+
+                <?php } ?>
+
+            </p>
+
+            <hr>
 
             <div class="event-actions">
 

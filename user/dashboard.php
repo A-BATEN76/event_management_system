@@ -26,7 +26,8 @@ if (isset($_SESSION['booking_message'])) {
 // Get upcoming events
 $events = [];
 
-$sql = "SELECT id, title, description, event_date, event_time, location, image
+$sql = "SELECT id, title, description, event_date, event_time,
+               location, image, registration_deadline
         FROM events
         WHERE event_date >= CURDATE()
         ORDER BY event_date ASC, event_time ASC
@@ -947,6 +948,40 @@ function eventImagePath($image) {
                                         ?>
 
                                     </div>
+                                    <div class="event-meta">
+
+    <span>⏳</span>
+
+    <?php if (!empty($event['registration_deadline'])): ?>
+
+        <?php
+        $deadline = strtotime($event['registration_deadline']);
+        ?>
+
+        <?php if ($deadline > time()): ?>
+
+            <span style="color: #baffd4;">
+                Registration Deadline:
+                <?php echo e(date('d M Y, h:i A', $deadline)); ?>
+            </span>
+
+        <?php else: ?>
+
+            <span style="color: #ff8b9d;">
+                Registration Closed
+            </span>
+
+        <?php endif; ?>
+
+    <?php else: ?>
+
+        <span style="color: #e5c5ff;">
+            No Registration Deadline
+        </span>
+
+    <?php endif; ?>
+
+</div>
 
 
                                     <div class="event-bottom">

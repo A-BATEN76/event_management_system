@@ -16,6 +16,40 @@ if (
 
 $admin_name = $_SESSION['user_name'] ?? 'Admin';
 
+// CSRF token for reminder forms
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
+// Error message
+$error_message = "";
+
+if (isset($_SESSION['error_message'])) {
+    $error_message = $_SESSION['error_message'];
+    unset($_SESSION['error_message']);
+}
+
+// Load events for custom reminders
+$reminder_events = [];
+
+$eventQuery = mysqli_query(
+    $conn,
+    "SELECT id, title, registration_deadline
+     FROM events
+     WHERE registration_deadline IS NOT NULL
+     AND registration_deadline >= NOW()
+     ORDER BY registration_deadline ASC"
+);
+
+if ($eventQuery) {
+    while ($event = mysqli_fetch_assoc($eventQuery)) {
+        $reminder_events[] = $event;
+    }
+
+    mysqli_free_result($eventQuery);
+}
+
+
 $success_message = "";
 
 if (isset($_SESSION['success_message'])) {
@@ -383,7 +417,7 @@ a {
 
 .management-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 22px;
 }
 
@@ -440,6 +474,111 @@ a {
 
 .management-link:hover {
     color: #ffffff !important;
+}
+
+/* DEADLINE REMINDER SECTION */
+
+.reminder-section {
+    margin-bottom: 42px;
+}
+
+.reminder-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 22px;
+}
+
+.reminder-card {
+    padding: 30px;
+    background: linear-gradient(145deg, #291a42, #25173c) !important;
+    border: 1px solid #704b91;
+    border-radius: 20px;
+    transition: .3s;
+}
+
+.reminder-card:hover {
+    transform: translateY(-5px);
+    border-color: #d18aff;
+    box-shadow: 0 12px 30px rgba(153,75,220,.2);
+}
+
+.reminder-icon {
+    width: 55px;
+    height: 55px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 20px;
+    border-radius: 15px;
+    background: #563477 !important;
+    color: #ffffff !important;
+    font-size: 27px;
+}
+
+.reminder-card h3 {
+    color: #ffffff !important;
+    font-family: 'Playfair Display', serif;
+    font-size: 23px;
+    margin-bottom: 12px;
+}
+
+.reminder-card p {
+    color: #e5d9f3 !important;
+    font-size: 14px;
+    line-height: 1.8;
+    margin-bottom: 20px;
+}
+
+.reminder-button {
+    display: inline-block;
+    width: 100%;
+    padding: 13px 18px;
+    border: none;
+    border-radius: 11px;
+    background: linear-gradient(110deg, #7938e8, #bd48e8);
+    color: #ffffff;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: .3s;
+}
+
+.reminder-button:hover {
+    opacity: .88;
+    transform: translateY(-2px);
+}
+
+.reminder-select {
+    width: 100%;
+    padding: 13px;
+    margin-bottom: 15px;
+    border: 1px solid #805aa2;
+    border-radius: 10px;
+    background: #190f2b;
+    color: #ffffff;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+}
+
+.reminder-select option {
+    background: #190f2b;
+    color: #ffffff;
+}
+
+.error-message {
+    padding: 16px 20px;
+    margin-bottom: 25px;
+    background: #632b3b !important;
+    border: 1px solid #c75c76;
+    border-radius: 12px;
+    color: #ffd0d9 !important;
+    font-weight: 700;
+}
+
+@media (max-width: 560px) {
+    .reminder-grid {
+        grid-template-columns: 1fr;
+    }
 }
 
 /* RECENT BOOKINGS */
@@ -593,6 +732,60 @@ a {
     }
 }
 
+/* REMOVE WHITE FORM BACKGROUND FROM REMINDER CARDS */
+
+.reminder-card form {
+    background: transparent !important;
+    background-color: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    width: 100%;
+}
+
+/* DARK PURPLE EVENT SELECT */
+
+.reminder-card .reminder-select {
+    background: #190f2b !important;
+    background-color: #190f2b !important;
+    color: #ffffff !important;
+    border: 1px solid #805aa2 !important;
+}
+
+/* REMINDER BUTTON */
+
+.reminder-card .reminder-button {
+    background: linear-gradient(110deg, #7938e8, #bd48e8) !important;
+    color: #ffffff !important;
+}
+
+/* DARK PURPLE RECENT BOOKINGS TABLE */
+
+.booking-table tbody,
+.booking-table tbody tr,
+.booking-table tbody td {
+    background: #25173c !important;
+    background-color: #25173c !important;
+    color: #ffffff !important;
+    border-bottom: 1px solid #594073 !important;
+}
+
+.booking-table tbody tr:nth-child(even) td {
+    background: #2c1c42 !important;
+}
+
+.booking-table tbody tr:hover td {
+    background: #3a2554 !important;
+}
+
+.booking-table thead th {
+    background: #38234f !important;
+    color: #ffffff !important;
+}
+
+
 </style>
 
 </head>
@@ -613,19 +806,23 @@ a {
 
         <nav class="nav-links">
 
-            <a href="dashboard.php" class="active">
-                ◈ Dashboard
-            </a>
+    <a href="dashboard.php" class="active">
+        ◈ Dashboard
+    </a>
 
-            <a href="manage_events.php">
-                ✦ Events
-            </a>
+    <a href="manage_events.php">
+        ✦ Events
+    </a>
 
-            <a href="manage_bookings.php">
-                ▦ Bookings
-            </a>
+    <a href="manage_bookings.php">
+        ▦ Bookings
+    </a>
 
-        </nav>
+    <a href="event_participants.php">
+        ♙ Participants
+    </a>
+
+</nav>
 
         <div class="profile">
 
@@ -639,7 +836,13 @@ a {
 
 
     <main class="container">
+        <?php if ($error_message !== ""): ?>
 
+    <div class="error-message">
+        <?php echo e($error_message); ?>
+    </div>
+
+<?php endif; ?>
         <?php if ($success_message !== ""): ?>
 
             <div class="success-message">
@@ -810,12 +1013,128 @@ a {
                     </a>
 
                 </div>
+                <a href="manage_bookings.php" class="management-link">
+    Manage Bookings →
+</a>
+
+</div>
+
+</div> <!-- এই closing div-এর আগে নতুন Card বসাবে -->
 
             </div>
 
         </section>
 
+           
+<!-- DEADLINE REMINDER SECTION -->
 
+<section class="reminder-section">
+
+    <div class="section-title">
+        <h2>Deadline Reminder Center</h2>
+        <p>Manage event reminder emails</p>
+    </div>
+
+    <div class="reminder-grid">
+
+        <!-- Scheduled Reminder -->
+
+        <div class="reminder-card">
+
+            <div class="reminder-icon">◷</div>
+
+            <h3>Send Scheduled Reminder</h3>
+
+            <p>
+                Send pending scheduled reminders immediately.
+                Only events with 3 days or 1 day remaining
+                will be included.
+            </p>
+
+            <form action="reminder_action.php" method="POST">
+
+                <input
+                    type="hidden"
+                    name="csrf_token"
+                    value="<?php echo e($_SESSION['csrf_token']); ?>"
+                >
+
+                <input
+                    type="hidden"
+                    name="reminder_mode"
+                    value="scheduled"
+                >
+
+                <button type="submit" class="reminder-button">
+                    Send Scheduled Reminder →
+                </button>
+
+            </form>
+
+        </div>
+
+
+        <!-- Custom Reminder -->
+
+        <div class="reminder-card">
+
+            <div class="reminder-icon">✉</div>
+
+            <h3>Send Custom Reminder</h3>
+
+            <p>
+                Select an event and send a reminder to
+                verified users who have not booked it.
+            </p>
+
+            <form action="reminder_action.php" method="POST">
+
+                <input
+                    type="hidden"
+                    name="csrf_token"
+                    value="<?php echo e($_SESSION['csrf_token']); ?>"
+                >
+
+                <input
+                    type="hidden"
+                    name="reminder_mode"
+                    value="custom"
+                >
+
+                <select
+                    name="event_id"
+                    class="reminder-select"
+                    required
+                >
+
+                    <option value="">Select an Event</option>
+
+                    <?php foreach ($reminder_events as $event): ?>
+
+                        <option value="<?php echo (int)$event['id']; ?>">
+
+                            <?php
+                            echo e($event['title']);
+                            ?>
+
+                        </option>
+
+                    <?php endforeach; ?>
+
+                </select>
+
+                <button type="submit" class="reminder-button">
+                    Send Custom Reminder →
+                </button>
+
+            </form>
+
+        </div>
+
+    </div>
+
+</section>
+ 
         <!-- RECENT BOOKINGS -->
 
         <section class="recent-section">

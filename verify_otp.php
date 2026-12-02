@@ -8,13 +8,17 @@ require_once "config/mail_config.php";
 
 $message = "";
 
-// Check pending user session
-if (empty($_SESSION['pending_user_id'])) {
+// Check pending registration session
+if (
+    empty($_SESSION['pending_registration']) ||
+    !is_array($_SESSION['pending_registration'])
+) {
     header("Location: register.php");
     exit;
 }
 
-$user_id = (int) $_SESSION['pending_user_id'];
+// Get pending registration information
+$pending = &$_SESSION['pending_registration'];
 
 // Create CSRF token
 if (empty($_SESSION['otp_csrf_token'])) {
@@ -22,68 +26,16 @@ if (empty($_SESSION['otp_csrf_token'])) {
 }
 
 
-// Get pending user information
-function getPendingUser($conn, $user_id, $forUpdate = false)
-{
-    $sql = "SELECT id, name, email, role, is_verified,
-                   otp_hash, otp_expires_at,
-                   otp_attempts, otp_last_sent_at
-            FROM users
-            WHERE id = ? AND is_verified = 0";
-
-    if ($forUpdate) {
-        $sql .= " FOR UPDATE";
-    }
-
-    $stmt = mysqli_prepare($conn, $sql);
-
-    if (!$stmt) {
-        throw new Exception("Database query failed.");
-    }
-
-    mysqli_stmt_bind_param($stmt, "i", $user_id);
-
-    if (!mysqli_stmt_execute($stmt)) {
-        mysqli_stmt_close($stmt);
-        throw new Exception("Database query failed.");
-    }
-
-    $result = mysqli_stmt_get_result($stmt);
-    $user = mysqli_fetch_assoc($result);
-
-    mysqli_stmt_close($stmt);
-
-    return $user ?: null;
-}
-
-
-// Check pending user
-try {
-
-    $user = getPendingUser($conn, $user_id);
-
-    if (!$user) {
-        unset($_SESSION['pending_user_id']);
-        unset($_SESSION['otp_csrf_token']);
-
-        header("Location: register.php");
-        exit;
-    }
-
-} catch (Throwable $e) {
-
-    $message = "Something went wrong. Please try again.";
-
-    $user = null;
-}
-
-
 // =========================
-// CSRF CHECK
+// RESEND OTP AND VERIFY OTP
 // =========================
 
-if (isset($_POST['resend']) || isset($_POST['verify'])) {
+if (
+    isset($_POST['resend']) ||
+    isset($_POST['verify'])
+) {
 
+    // CSRF validation
     if (
         !isset($_POST['csrf_token']) ||
         !isset($_SESSION['otp_csrf_token']) ||
@@ -95,10 +47,6 @@ if (isset($_POST['resend']) || isset($_POST['verify'])) {
 
         $message = "Invalid request. Please refresh the page.";
 
-    } elseif (!$user) {
-
-        $message = "Unable to process your request.";
-
     } else {
 
 
@@ -108,124 +56,56 @@ if (isset($_POST['resend']) || isset($_POST['verify'])) {
 
         if (isset($_POST['resend'])) {
 
-            $new_otp = null;
+            $last_sent = (int) ($pending['otp_last_sent_at'] ?? 0);
 
-            try {
+            // 60-second cooldown
+            if (
+                $last_sent > 0 &&
+                (time() - $last_sent) < 60
+            ) {
 
-                mysqli_begin_transaction($conn);
+                $remaining = 60 - (time() - $last_sent);
 
-                // Lock user row to prevent concurrent resend requests
-                $user = getPendingUser($conn, $user_id, true);
+                $message = "Please wait " . $remaining .
+                           " seconds before requesting another OTP.";
 
-                if (!$user) {
+            } else {
 
-                    throw new Exception("User not found.");
-
-                }
-
-                $last_sent = $user['otp_last_sent_at'];
-
-                // 60-second cooldown
-                if (
-                    !empty($last_sent) &&
-                    (time() - strtotime($last_sent)) < 60
-                ) {
-
-                    mysqli_rollback($conn);
-
-                    $message = "Please wait 60 seconds before requesting another OTP.";
-
-                } else {
+                try {
 
                     // Generate new OTP
                     $new_otp = (string) random_int(100000, 999999);
 
-                    $otp_hash = password_hash(
+                    $new_otp_hash = password_hash(
                         $new_otp,
                         PASSWORD_DEFAULT
                     );
 
-                    $expires_at = date(
-                        "Y-m-d H:i:s",
-                        time() + 300
-                    );
+                    // Send new OTP email
+                    if (sendOTPEmail($pending['email'], $new_otp)) {
 
-                    $sent_at = date("Y-m-d H:i:s");
+                        // Update session only after successful email
+                        $pending['otp_hash'] = $new_otp_hash;
 
-                    // Update OTP information
-                    $sql = "UPDATE users
-                            SET otp_hash = ?,
-                                otp_expires_at = ?,
-                                otp_attempts = 0,
-                                otp_last_sent_at = ?
-                            WHERE id = ? AND is_verified = 0";
+                        $pending['otp_expires_at'] = time() + 300;
 
-                    $stmt = mysqli_prepare($conn, $sql);
+                        $pending['otp_attempts'] = 0;
 
-                    if (!$stmt) {
-                        throw new Exception("Database update failed.");
-                    }
-
-                    mysqli_stmt_bind_param(
-                        $stmt,
-                        "sssi",
-                        $otp_hash,
-                        $expires_at,
-                        $sent_at,
-                        $user_id
-                    );
-
-                    if (!mysqli_stmt_execute($stmt)) {
-                        mysqli_stmt_close($stmt);
-                        throw new Exception("Database update failed.");
-                    }
-
-                    mysqli_stmt_close($stmt);
-
-                    mysqli_commit($conn);
-
-                    // Send email after database commit
-                    if (sendOTPEmail($user['email'], $new_otp)) {
+                        $pending['otp_last_sent_at'] = time();
 
                         $message = "A new OTP has been sent to your email.";
 
                     } else {
 
-                        // Invalidate OTP if email sending fails
-                        $clear = mysqli_prepare(
-                            $conn,
-                            "UPDATE users
-                             SET otp_hash = NULL,
-                                 otp_expires_at = NULL
-                             WHERE id = ? AND is_verified = 0"
-                        );
+                        $message = "Could not send OTP. Please try again.";
 
-                        if ($clear) {
-
-                            mysqli_stmt_bind_param(
-                                $clear,
-                                "i",
-                                $user_id
-                            );
-
-                            mysqli_stmt_execute($clear);
-                            mysqli_stmt_close($clear);
-
-                        }
-
-                        $message = "Could not send OTP. Please try again after 60 seconds.";
                     }
+
+                } catch (Throwable $e) {
+
+                    $message = "Could not process your request. Please try again.";
+
                 }
-
-            } catch (Throwable $e) {
-
-                try {
-                    mysqli_rollback($conn);
-                } catch (Throwable $ignored) {
-                    // Ignore rollback errors
-                }
-
-                $message = "Could not process your request. Please try again.";
             }
         }
 
@@ -238,147 +118,166 @@ if (isset($_POST['resend']) || isset($_POST['verify'])) {
 
             $otp = trim($_POST['otp'] ?? '');
 
+            // Validate OTP format
             if (!preg_match('/^[0-9]{6}$/', $otp)) {
 
                 $message = "Please enter a valid 6-digit OTP!";
 
-            } else {
+            }
+
+            // Maximum attempts check
+            elseif ((int) $pending['otp_attempts'] >= 5) {
+
+                $message = "Too many incorrect attempts. Please request a new OTP.";
+
+            }
+
+            // OTP expiry check
+            elseif (
+                empty($pending['otp_hash']) ||
+                empty($pending['otp_expires_at']) ||
+                (int) $pending['otp_expires_at'] <= time()
+            ) {
+
+                $message = "OTP expired. Please request a new OTP.";
+
+            }
+
+            // Verify submitted OTP
+            elseif (
+                password_verify(
+                    $otp,
+                    $pending['otp_hash']
+                )
+            ) {
 
                 try {
 
-                    mysqli_begin_transaction($conn);
+                    // Check email again before creating account
+                    $check = mysqli_prepare(
+                        $conn,
+                        "SELECT id FROM users WHERE email = ?"
+                    );
 
-                    // Get latest database information
-                    // and lock the row during verification
-                    $user = getPendingUser($conn, $user_id, true);
-
-                    if (!$user) {
-
-                        throw new Exception("User not found.");
-
+                    if (!$check) {
+                        throw new Exception("Database query failed.");
                     }
 
-                    // Check maximum attempts
-                    if ((int) $user['otp_attempts'] >= 5) {
+                    mysqli_stmt_bind_param(
+                        $check,
+                        "s",
+                        $pending['email']
+                    );
 
-                        mysqli_rollback($conn);
+                    if (!mysqli_stmt_execute($check)) {
+                        mysqli_stmt_close($check);
+                        throw new Exception("Database query failed.");
+                    }
 
-                        $message = "Too many incorrect attempts. Please request a new OTP.";
+                    $result = mysqli_stmt_get_result($check);
 
-                    } elseif (
-                        empty($user['otp_hash']) ||
-                        empty($user['otp_expires_at']) ||
-                        strtotime($user['otp_expires_at']) <= time()
-                    ) {
+                    $existing = mysqli_fetch_assoc($result);
 
-                        mysqli_rollback($conn);
+                    mysqli_stmt_close($check);
 
-                        $message = "OTP expired. Please request a new OTP.";
+                    if ($existing) {
 
-                    } elseif (
-                        password_verify($otp, $user['otp_hash'])
-                    ) {
+                        unset($_SESSION['pending_registration']);
+                        unset($_SESSION['otp_csrf_token']);
 
-                        // Verify email and clear OTP information
-                        $sql = "UPDATE users
-                                SET is_verified = 1,
-                                    otp_hash = NULL,
-                                    otp_expires_at = NULL,
-                                    otp_attempts = 0,
-                                    otp_last_sent_at = NULL
-                                WHERE id = ? AND is_verified = 0";
+                        $message = "This email is already registered.";
+
+                    } else {
+
+                        // =========================
+                        // CREATE VERIFIED USER
+                        // =========================
+
+                        $sql = "INSERT INTO users
+                                (
+                                    name,
+                                    email,
+                                    password,
+                                    role,
+                                    is_verified
+                                )
+                                VALUES (?, ?, ?, 'user', 1)";
 
                         $stmt = mysqli_prepare($conn, $sql);
 
                         if (!$stmt) {
-                            throw new Exception("Database update failed.");
+                            throw new Exception("Account creation failed.");
                         }
 
                         mysqli_stmt_bind_param(
                             $stmt,
-                            "i",
-                            $user_id
+                            "sss",
+                            $pending['name'],
+                            $pending['email'],
+                            $pending['password']
                         );
 
-                        if (
-                            !mysqli_stmt_execute($stmt) ||
-                            mysqli_stmt_affected_rows($stmt) !== 1
-                        ) {
+                        if (!mysqli_stmt_execute($stmt)) {
 
                             mysqli_stmt_close($stmt);
 
-                            throw new Exception("Verification failed.");
+                            throw new Exception("Account creation failed.");
+
                         }
+
+                        // Get newly created user ID
+                        $user_id = mysqli_insert_id($conn);
 
                         mysqli_stmt_close($stmt);
 
-                        mysqli_commit($conn);
+                        // Save user information before clearing session
+                        $user_name = $pending['name'];
+                        $user_email = $pending['email'];
 
                         // Regenerate session ID
                         session_regenerate_id(true);
 
-                        $_SESSION['user_id'] = $user['id'];
-                        $_SESSION['user_name'] = $user['name'];
-                        $_SESSION['user_role'] = $user['role'];
+                        // Automatic login after verification
+                        $_SESSION['user_id'] = $user_id;
 
-                        unset($_SESSION['pending_user_id']);
+                        $_SESSION['user_name'] = $user_name;
+
+                        $_SESSION['user_role'] = 'user';
+
+                        // Remove temporary registration data
+                        unset($_SESSION['pending_registration']);
+
                         unset($_SESSION['otp_csrf_token']);
 
+                        unset($_SESSION['csrf_token']);
+
+                        // Redirect to user dashboard
                         header("Location: user/dashboard.php");
                         exit;
-
-                    } else {
-
-                        // Increase attempts using current database value
-                        $update = mysqli_prepare(
-                            $conn,
-                            "UPDATE users
-                             SET otp_attempts = otp_attempts + 1
-                             WHERE id = ? AND is_verified = 0"
-                        );
-
-                        if (!$update) {
-                            throw new Exception("Database update failed.");
-                        }
-
-                        mysqli_stmt_bind_param(
-                            $update,
-                            "i",
-                            $user_id
-                        );
-
-                        if (!mysqli_stmt_execute($update)) {
-                            mysqli_stmt_close($update);
-                            throw new Exception("Database update failed.");
-                        }
-
-                        mysqli_stmt_close($update);
-
-                        mysqli_commit($conn);
-
-                        $attempts = (int) $user['otp_attempts'] + 1;
-                        $remaining = 5 - $attempts;
-
-                        if ($remaining > 0) {
-
-                            $message = "Incorrect OTP. Attempts remaining: " . $remaining;
-
-                        } else {
-
-                            $message = "Too many incorrect attempts. Please request a new OTP.";
-
-                        }
                     }
 
                 } catch (Throwable $e) {
 
-                    try {
-                        mysqli_rollback($conn);
-                    } catch (Throwable $ignored) {
-                        // Ignore rollback errors
-                    }
+                    $message = "Account creation failed. Please try again.";
 
-                    $message = "Verification failed. Please try again.";
+                }
+
+            } else {
+
+                // Incorrect OTP
+                $pending['otp_attempts']++;
+
+                $remaining = 5 - (int) $pending['otp_attempts'];
+
+                if ($remaining > 0) {
+
+                    $message = "Incorrect OTP. Attempts remaining: " .
+                               $remaining;
+
+                } else {
+
+                    $message = "Too many incorrect attempts. Please request a new OTP.";
+
                 }
             }
         }
@@ -386,25 +285,19 @@ if (isset($_POST['resend']) || isset($_POST['verify'])) {
 }
 
 
-// Refresh user information for the page
-try {
+// =========================
+// REFRESH PENDING SESSION
+// =========================
 
-    $user = getPendingUser($conn, $user_id);
-
-    if (!$user) {
-
-        unset($_SESSION['pending_user_id']);
-        unset($_SESSION['otp_csrf_token']);
-
-        header("Location: register.php");
-        exit;
-    }
-
-} catch (Throwable $e) {
-
-    $user = null;
-    $message = "Something went wrong. Please refresh the page.";
+if (
+    empty($_SESSION['pending_registration']) ||
+    !is_array($_SESSION['pending_registration'])
+) {
+    header("Location: register.php");
+    exit;
 }
+
+$pending = $_SESSION['pending_registration'];
 
 ?>
 
@@ -414,9 +307,10 @@ try {
 <head>
 
     <meta charset="UTF-8">
+
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>Verify Email</title>
+    <title>Verify Email | Event Management System</title>
 
     <link rel="stylesheet" href="assets/style.css">
 
@@ -426,40 +320,102 @@ try {
 
     <h2>Verify Your Email</h2>
 
-    <p>We have sent a 6-digit OTP to your email address.</p>
+    <p>
+        We have sent a 6-digit OTP to:
+    </p>
 
     <p>
-        <?php echo htmlspecialchars($message, ENT_QUOTES, 'UTF-8'); ?>
+        <?php
+        echo htmlspecialchars(
+            $pending['email'],
+            ENT_QUOTES,
+            'UTF-8'
+        );
+        ?>
     </p>
+
+    <?php if ($message !== ""): ?>
+
+        <p>
+            <?php
+            echo htmlspecialchars(
+                $message,
+                ENT_QUOTES,
+                'UTF-8'
+            );
+            ?>
+        </p>
+
+    <?php endif; ?>
+
+
+    <!-- OTP Verification Form -->
 
     <form method="POST">
 
         <input
             type="hidden"
             name="csrf_token"
-            value="<?php echo htmlspecialchars($_SESSION['otp_csrf_token'], ENT_QUOTES, 'UTF-8'); ?>"
+            value="<?php
+            echo htmlspecialchars(
+                $_SESSION['otp_csrf_token'],
+                ENT_QUOTES,
+                'UTF-8'
+            );
+            ?>"
         >
 
-        <label>Enter OTP:</label><br>
+        <label for="otp">Enter OTP:</label>
+
+        <br><br>
 
         <input
             type="text"
+            id="otp"
             name="otp"
             maxlength="6"
+            minlength="6"
             inputmode="numeric"
             pattern="[0-9]{6}"
+            placeholder="Enter 6-digit OTP"
             required
         >
 
         <br><br>
 
-        <button type="submit" name="verify">
+        <button
+            type="submit"
+            name="verify"
+        >
             Verify Email
         </button>
 
-        <br><br>
+    </form>
 
-        <button type="submit" name="resend" formnovalidate>
+
+    <br>
+
+
+    <!-- Resend OTP Form -->
+
+    <form method="POST">
+
+        <input
+            type="hidden"
+            name="csrf_token"
+            value="<?php
+            echo htmlspecialchars(
+                $_SESSION['otp_csrf_token'],
+                ENT_QUOTES,
+                'UTF-8'
+            );
+            ?>"
+        >
+
+        <button
+            type="submit"
+            name="resend"
+        >
             Resend OTP
         </button>
 

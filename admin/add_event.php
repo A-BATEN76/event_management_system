@@ -1,3 +1,4 @@
+
 <?php
 
 session_start();
@@ -33,11 +34,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_event'])) {
 
     } else {
 
-        // Read inputs safely
+        // Read inputs
         $title = $_POST['title'] ?? '';
         $description = $_POST['description'] ?? '';
         $event_date = $_POST['event_date'] ?? '';
         $event_time = $_POST['event_time'] ?? '';
+        $registration_deadline = $_POST['registration_deadline'] ?? '';
         $location = $_POST['location'] ?? '';
 
         // Check input types
@@ -46,6 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_event'])) {
             !is_string($description) ||
             !is_string($event_date) ||
             !is_string($event_time) ||
+            !is_string($registration_deadline) ||
             !is_string($location)
         ) {
 
@@ -57,6 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_event'])) {
             $description = trim($description);
             $event_date = trim($event_date);
             $event_time = trim($event_time);
+            $registration_deadline = trim($registration_deadline);
             $location = trim($location);
 
             $created_by = (int) $_SESSION['user_id'];
@@ -79,9 +83,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_event'])) {
 
                 $message = "Event date is required.";
 
+            } elseif ($event_time === '') {
+
+                $message = "Event time is required.";
+
+            } elseif ($registration_deadline === '') {
+
+                $message = "Registration deadline is required.";
+
             } else {
 
-                // Strict date validation
+                // Validate event date
                 $date_object = DateTime::createFromFormat('!Y-m-d', $event_date);
                 $date_errors = DateTime::getLastErrors();
 
@@ -101,71 +113,120 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_event'])) {
 
                     $message = "Please enter a valid event time.";
 
-                } elseif (
-                    $location === '' ||
-                    (function_exists('mb_strlen')
-                        ? mb_strlen($location, 'UTF-8')
-                        : strlen($location)) > 255
-                ) {
-
-                    $message = "Location must be between 1 and 255 characters.";
-
                 } else {
 
-                    // Insert event using prepared statement
-                    $sql = "INSERT INTO events
-                            (title, description, event_date, event_time, location, created_by)
-                            VALUES (?, ?, ?, ?, ?, ?)";
+                    // Validate registration deadline
+                    $deadline_object = DateTime::createFromFormat(
+                        '!Y-m-d\TH:i',
+                        $registration_deadline
+                    );
 
-                    $stmt = mysqli_prepare($conn, $sql);
+                    $deadline_errors = DateTime::getLastErrors();
 
-                    if ($stmt) {
+                    if (
+                        !$deadline_object ||
+                        $deadline_object->format('Y-m-d\TH:i') !== $registration_deadline ||
+                        ($deadline_errors !== false &&
+                            ($deadline_errors['warning_count'] > 0 ||
+                             $deadline_errors['error_count'] > 0))
+                    ) {
 
-                        mysqli_stmt_bind_param(
-                            $stmt,
-                            "sssssi",
-                            $title,
-                            $description,
-                            $event_date,
-                            $event_time,
-                            $location,
-                            $created_by
-                        );
-
-                        if (mysqli_stmt_execute($stmt)) {
-
-                            mysqli_stmt_close($stmt);
-
-                            $_SESSION['success_message'] =
-                                "Event Added Successfully!";
-
-                            unset($_SESSION['event_csrf_token']);
-
-                            header("Location: dashboard.php");
-                            exit();
-
-                        } else {
-
-                            error_log(
-                                "Add Event Error: " .
-                                mysqli_stmt_error($stmt)
-                            );
-
-                            $message = "Event Adding Failed! Please try again.";
-
-                        }
-
-                        mysqli_stmt_close($stmt);
+                        $message = "Please enter a valid registration deadline.";
 
                     } else {
 
-                        error_log(
-                            "Add Event Prepare Error: " .
-                            mysqli_error($conn)
+                        // Create event date and time object
+                        $event_datetime = DateTime::createFromFormat(
+                            '!Y-m-d H:i',
+                            $event_date . ' ' . $event_time
                         );
 
-                        $message = "Could not prepare event information.";
+                        // Deadline must be before event start
+                        if ($deadline_object >= $event_datetime) {
 
+                            $message = "Registration deadline must be before the event date and time.";
+
+                        } elseif (
+                            $location === '' ||
+                            (function_exists('mb_strlen')
+                                ? mb_strlen($location, 'UTF-8')
+                                : strlen($location)) > 255
+                        ) {
+
+                            $message = "Location must be between 1 and 255 characters.";
+
+                        } else {
+
+                            // Convert deadline to MySQL DATETIME format
+                            $registration_deadline_db = $deadline_object->format(
+                                'Y-m-d H:i:s'
+                            );
+
+                            // Insert event using prepared statement
+                            $sql = "INSERT INTO events
+                                    (
+                                        title,
+                                        description,
+                                        event_date,
+                                        event_time,
+                                        location,
+                                        registration_deadline,
+                                        created_by
+                                    )
+                                    VALUES (?, ?, ?, ?, ?, ?, ?)";
+
+                            $stmt = mysqli_prepare($conn, $sql);
+
+                            if ($stmt) {
+
+                                mysqli_stmt_bind_param(
+                                    $stmt,
+                                    "ssssssi",
+                                    $title,
+                                    $description,
+                                    $event_date,
+                                    $event_time,
+                                    $location,
+                                    $registration_deadline_db,
+                                    $created_by
+                                );
+
+                                if (mysqli_stmt_execute($stmt)) {
+
+                                    mysqli_stmt_close($stmt);
+
+                                    $_SESSION['success_message'] =
+                                        "Event Added Successfully!";
+
+                                    unset($_SESSION['event_csrf_token']);
+
+                                    header("Location: dashboard.php");
+                                    exit();
+
+                                } else {
+
+                                    error_log(
+                                        "Add Event Error: " .
+                                        mysqli_stmt_error($stmt)
+                                    );
+
+                                    $message = "Event Adding Failed! Please try again.";
+
+                                }
+
+                                mysqli_stmt_close($stmt);
+
+                            } else {
+
+                                error_log(
+                                    "Add Event Prepare Error: " .
+                                    mysqli_error($conn)
+                                );
+
+                                $message = "Could not prepare event information.";
+
+                            }
+                        }
                     }
                 }
             }
@@ -240,6 +301,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_event'])) {
         <label>Event Time:</label><br>
 
         <input type="time" name="event_time" required>
+
+        <br><br>
+
+        <label>Registration Deadline:</label><br>
+
+        <input
+            type="datetime-local"
+            name="registration_deadline"
+            required
+        >
 
         <br><br>
 

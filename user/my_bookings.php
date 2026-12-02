@@ -1,3 +1,4 @@
+
 <?php
 
 session_start();
@@ -20,6 +21,7 @@ $sql = "SELECT
             bookings.id AS booking_id,
             bookings.status,
             bookings.booking_date,
+            bookings.cancellation_reason,
             events.title,
             events.description,
             events.event_date,
@@ -41,6 +43,7 @@ mysqli_stmt_bind_param($stmt, "i", $user_id);
 
 if (!mysqli_stmt_execute($stmt)) {
     error_log("My Bookings Execute Error: " . mysqli_stmt_error($stmt));
+    mysqli_stmt_close($stmt);
     die("Unable to load bookings. Please try again later.");
 }
 
@@ -48,6 +51,7 @@ $result = mysqli_stmt_get_result($stmt);
 
 if (!$result) {
     error_log("My Bookings Result Error: " . mysqli_stmt_error($stmt));
+    mysqli_stmt_close($stmt);
     die("Unable to load bookings. Please try again later.");
 }
 
@@ -66,6 +70,34 @@ if (!$result) {
 
     <link rel="stylesheet" href="../assets/style.css">
 
+    <style>
+
+        .cancellation-info {
+            background: #fff0f0;
+            border-left: 4px solid #dc3545;
+            padding: 12px 16px;
+            margin: 15px 0;
+            max-width: 550px;
+            overflow-wrap: anywhere;
+        }
+
+        .booking-approved {
+            color: green;
+            font-weight: bold;
+        }
+
+        .booking-pending {
+            color: #b7791f;
+            font-weight: bold;
+        }
+
+        .booking-cancelled {
+            color: #dc3545;
+            font-weight: bold;
+        }
+
+    </style>
+
 </head>
 
 <body>
@@ -78,7 +110,11 @@ if (!$result) {
 
             <h3>
                 <?php
-                echo htmlspecialchars($booking['title'], ENT_QUOTES, 'UTF-8');
+                echo htmlspecialchars(
+                    $booking['title'],
+                    ENT_QUOTES,
+                    'UTF-8'
+                );
                 ?>
             </h3>
 
@@ -87,7 +123,11 @@ if (!$result) {
 
                 <?php
                 echo nl2br(
-                    htmlspecialchars($booking['description'], ENT_QUOTES, 'UTF-8')
+                    htmlspecialchars(
+                        $booking['description'],
+                        ENT_QUOTES,
+                        'UTF-8'
+                    )
                 );
                 ?>
             </p>
@@ -96,7 +136,11 @@ if (!$result) {
                 Event Date:
 
                 <?php
-                echo htmlspecialchars($booking['event_date'], ENT_QUOTES, 'UTF-8');
+                echo htmlspecialchars(
+                    $booking['event_date'],
+                    ENT_QUOTES,
+                    'UTF-8'
+                );
                 ?>
             </p>
 
@@ -104,7 +148,11 @@ if (!$result) {
                 Event Time:
 
                 <?php
-                echo htmlspecialchars(substr($booking['event_time'], 0, 5), ENT_QUOTES, 'UTF-8');
+                echo htmlspecialchars(
+                    substr($booking['event_time'], 0, 5),
+                    ENT_QUOTES,
+                    'UTF-8'
+                );
                 ?>
             </p>
 
@@ -112,23 +160,94 @@ if (!$result) {
                 Location:
 
                 <?php
-                echo htmlspecialchars($booking['location'], ENT_QUOTES, 'UTF-8');
+                echo htmlspecialchars(
+                    $booking['location'],
+                    ENT_QUOTES,
+                    'UTF-8'
+                );
                 ?>
             </p>
 
             <p>
                 Booking Status:
 
-                <?php
-                echo htmlspecialchars($booking['status'], ENT_QUOTES, 'UTF-8');
-                ?>
+                <?php if ($booking['status'] === 'approved') { ?>
+
+                    <span class="booking-approved">
+                        Approved
+                    </span>
+
+                <?php } elseif ($booking['status'] === 'pending') { ?>
+
+                    <span class="booking-pending">
+                        Pending
+                    </span>
+
+                <?php } elseif ($booking['status'] === 'cancelled') { ?>
+
+                    <span class="booking-cancelled">
+                        Cancelled
+                    </span>
+
+                <?php } ?>
+
             </p>
 
+            <?php if ($booking['status'] === 'cancelled') { ?>
+
+                <div class="cancellation-info">
+
+                    <strong>Why was your booking cancelled?</strong>
+
+                    <p>
+                        <?php
+                        if (!empty($booking['cancellation_reason'])) {
+
+                            echo nl2br(
+                                htmlspecialchars(
+                                    $booking['cancellation_reason'],
+                                    ENT_QUOTES,
+                                    'UTF-8'
+                                )
+                            );
+
+                        } else {
+
+                            echo "No cancellation reason was provided.";
+
+                        }
+                        ?>
+                    </p>
+
+                </div>
+
+            <?php } ?>
+
+            <?php if ($booking['status'] === 'approved') { ?>
+
+    <a href="download_ticket.php?booking_id=<?php echo (int) $booking['booking_id']; ?>"
+       style="
+           display: inline-block;
+           padding: 10px 18px;
+           background: #8b5cf6;
+           color: white;
+           text-decoration: none;
+           border-radius: 8px;
+           font-weight: bold;
+       ">
+        Download Participation Ticket
+    </a>
+
+<?php } ?>
             <p>
                 Booking Date:
 
                 <?php
-                echo htmlspecialchars($booking['booking_date'], ENT_QUOTES, 'UTF-8');
+                echo htmlspecialchars(
+                    $booking['booking_date'],
+                    ENT_QUOTES,
+                    'UTF-8'
+                );
                 ?>
             </p>
 

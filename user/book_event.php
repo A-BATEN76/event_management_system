@@ -1,3 +1,4 @@
+
 <?php
 
 session_start();
@@ -51,8 +52,10 @@ $user_id = (int) $_SESSION['user_id'];
 // Check event and insert booking
 try {
 
-    // Check whether event exists
-    $event_sql = "SELECT id FROM events WHERE id = ?";
+    // Check whether event exists and get registration deadline
+    $event_sql = "SELECT id, registration_deadline
+                  FROM events
+                  WHERE id = ?";
 
     $event_stmt = mysqli_prepare($conn, $event_sql);
 
@@ -84,7 +87,23 @@ try {
         exit();
     }
 
+    $event_data = mysqli_fetch_assoc($event_result);
+
     mysqli_stmt_close($event_stmt);
+
+
+    // Check registration deadline
+    if (
+        !empty($event_data['registration_deadline']) &&
+        strtotime($event_data['registration_deadline']) <= time()
+    ) {
+
+        $_SESSION['booking_message'] =
+            "Registration deadline has passed! You cannot book this event.";
+
+        header("Location: dashboard.php");
+        exit();
+    }
 
 
     // Check duplicate booking
