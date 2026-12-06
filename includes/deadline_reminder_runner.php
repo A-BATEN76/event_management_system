@@ -4,11 +4,68 @@
 /**
  * Shared Deadline Reminder Runner
  *
- * Used by both automatic cron and admin manual reminders.
+ * Supports:
+ * 1. Scheduled reminders
+ * 2. Custom reminders
+ * 3. Reminder history logging
  */
 
-// Load mail configuration outside the function
 require_once __DIR__ . "/../config/mail_config.php";
+
+
+function saveReminderLog(
+    $conn,
+    $eventId,
+    $eventTitle,
+    $userId,
+    $email,
+    $mode,
+    $status,
+    $errorMessage = null
+) {
+
+    $sql = "
+        INSERT INTO reminder_logs
+        (
+            event_id,
+            event_title,
+            user_id,
+            recipient_email,
+            reminder_type,
+            status,
+            error_message
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    ";
+
+    $stmt = $conn->prepare($sql);
+
+    if (!$stmt) {
+        error_log("Reminder log prepare failed: " . $conn->error);
+        return false;
+    }
+
+    $stmt->bind_param(
+        "isissss",
+        $eventId,
+        $eventTitle,
+        $userId,
+        $email,
+        $mode,
+        $status,
+        $errorMessage
+    );
+
+    $saved = $stmt->execute();
+
+    if (!$saved) {
+        error_log("Reminder log insert failed: " . $stmt->error);
+    }
+
+    $stmt->close();
+
+    return $saved;
+}
 
 
 function runDeadlineReminders($conn, $mode = 'scheduled', $eventId = 0) {
@@ -93,11 +150,16 @@ function runDeadlineReminders($conn, $mode = 'scheduled', $eventId = 0) {
         ];
     }
 
+
+    // Fetch eligible recipients
+
     if ($mode === 'custom') {
 
         $stmt = $conn->prepare($sql);
 
         if (!$stmt) {
+            error_log("Custom reminder query failed: " . $conn->error);
+
             return [
                 'sent' => 0,
                 'skipped' => 0,
@@ -106,7 +168,17 @@ function runDeadlineReminders($conn, $mode = 'scheduled', $eventId = 0) {
         }
 
         $stmt->bind_param("i", $eventId);
-        $stmt->execute();
+
+        if (!$stmt->execute()) {
+            error_log("Custom reminder execute failed: " . $stmt->error);
+            $stmt->close();
+
+            return [
+                'sent' => 0,
+                'skipped' => 0,
+                'failed' => 0
+            ];
+        }
 
         $result = $stmt->get_result();
 
@@ -121,6 +193,8 @@ function runDeadlineReminders($conn, $mode = 'scheduled', $eventId = 0) {
             $stmt->close();
         }
 
+        error_log("Reminder recipient query failed: " . $conn->error);
+
         return [
             'sent' => 0,
             'skipped' => 0,
@@ -128,13 +202,17 @@ function runDeadlineReminders($conn, $mode = 'scheduled', $eventId = 0) {
         ];
     }
 
+
+    // Process each recipient
+
     while ($row = $result->fetch_assoc()) {
 
-        $currentEventId = (int)$row['event_id'];
-        $userId = (int)$row['user_id'];
-        $daysLeft = (int)$row['days_left'];
+        $currentEventId = (int) $row['event_id'];
+        $userId = (int) $row['user_id'];
+        $daysLeft = (int) $row['days_left'];
 
-        // Only scheduled reminders need duplicate checking.
+        // Scheduled duplicate checking
+
         if ($mode === 'scheduled') {
 
             $check = $conn->prepare("
@@ -148,6 +226,7 @@ function runDeadlineReminders($conn, $mode = 'scheduled', $eventId = 0) {
 
             if (!$check) {
                 $failedCount++;
+                error_log("Reminder duplicate check failed: " . $conn->error);
                 continue;
             }
 
@@ -158,7 +237,12 @@ function runDeadlineReminders($conn, $mode = 'scheduled', $eventId = 0) {
                 $daysLeft
             );
 
-            $check->execute();
+            if (!$check->execute()) {
+                $failedCount++;
+                error_log("Reminder duplicate query failed: " . $check->error);
+                $check->close();
+                continue;
+            }
 
             $checkResult = $check->get_result();
 
@@ -172,7 +256,9 @@ function runDeadlineReminders($conn, $mode = 'scheduled', $eventId = 0) {
             $check->close();
         }
 
-        // Send reminder email
+
+        // Send email
+
         $emailSent = sendDeadlineReminderEmail(
             $row['user_email'],
             $row['user_name'],
@@ -182,12 +268,47 @@ function runDeadlineReminders($conn, $mode = 'scheduled', $eventId = 0) {
             max(0, $daysLeft)
         );
 
+
+        // Save failed email attempt
+
         if (!$emailSent) {
+
             $failedCount++;
+
+            saveReminderLog(
+                $conn,
+                $currentEventId,
+                $row['event_title'],
+                $userId,
+                $row['user_email'],
+                $mode,
+                'failed',
+                'Email sending failed. Check mail configuration and server logs.'
+            );
+
             continue;
         }
 
-        // Save tracking record only for scheduled reminders.
+
+        // Save successful email attempt
+
+        saveReminderLog(
+            $conn,
+            $currentEventId,
+            $row['event_title'],
+            $userId,
+            $row['user_email'],
+            $mode,
+            'sent',
+            null
+        );
+
+        $sentCount++;
+
+
+        // Scheduled tracking
+        // Custom reminders remain repeatable.
+
         if ($mode === 'scheduled') {
 
             $insert = $conn->prepare("
@@ -205,30 +326,33 @@ function runDeadlineReminders($conn, $mode = 'scheduled', $eventId = 0) {
                     $daysLeft
                 );
 
-                if ($insert->execute() && $insert->affected_rows > 0) {
-                    $sentCount++;
-                } else {
-                    $skippedCount++;
+                if (!$insert->execute()) {
+                    error_log(
+                        "Scheduled reminder tracking failed: " .
+                        $insert->error
+                    );
                 }
 
                 $insert->close();
 
             } else {
-                $failedCount++;
+
+                error_log(
+                    "Scheduled reminder tracking prepare failed: " .
+                    $conn->error
+                );
+
             }
-
-        } else {
-
-            // Custom reminders can be sent repeatedly.
-            $sentCount++;
         }
     }
+
 
     $result->free();
 
     if (isset($stmt)) {
         $stmt->close();
     }
+
 
     return [
         'sent' => $sentCount,

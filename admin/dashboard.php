@@ -1013,13 +1013,22 @@ a {
                     </a>
 
                 </div>
-                <a href="manage_bookings.php" class="management-link">
-    Manage Bookings →
-</a>
+                                <div class="management-card">
 
-</div>
+                    <div class="management-icon">✉</div>
 
-</div> <!-- এই closing div-এর আগে নতুন Card বসাবে -->
+                    <h3>Reminder History</h3>
+
+                    <p>
+                        View reminder emails, recipient addresses,
+                        delivery status and sending dates.
+                    </p>
+
+                    <a href="reminder_history.php" class="management-link">
+                        View Reminder History →
+                    </a>
+
+                </div>
 
             </div>
 
